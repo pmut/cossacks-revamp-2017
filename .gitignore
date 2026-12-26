@@ -4,3 +4,7 @@ tools/llm_bridge/*.key
 tools/llm_bridge/*.token
 __pycache__/
 *.pyc
+
+# patch archives built by tools/make_patch_zip.py
+Cossacks142-AI-Patch-*.zip
+src/Testing/dmcr.exe

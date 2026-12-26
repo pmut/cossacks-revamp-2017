@@ -88,78 +88,12 @@ Spiel ◀──liest──── llm_orders.txt ◀── Begleitprogramm ◀─
   auf den erlaubten Bereich begrenzt.
 - Menschliche Spieler werden nie gesteuert.
 
-## Bauen
+## Installieren und einrichten
 
-Wie im Original: Projektmappe in Visual Studio 2015 unter Windows öffnen und
-bauen. Neu sind nur `AiDirector.cpp` und `AiDirector.h`, beide sind im Projekt
-eingetragen. Die fertige `dmcr.exe` ersetzt die im Spielordner. Die
-`AI\*.dll` bleiben, wie sie sind.
-
-Im Mehrspieler brauchen alle Spieler dieselbe `dmcr.exe`. Alte Aufzeichnungen
-laufen mit der neuen Version nicht mehr synchron.
-
-## LLM-Anbindung einrichten
-
-Voraussetzung: Python 3 (keine Zusatzpakete).
-
-1. `tools/llm_bridge/config.example.json` nach `config.json` kopieren und
-   `game_dir` auf den Spielordner setzen (dort liegt `dmcr.exe`).
-2. Anbieter eintragen:
-
-   | Anbieter | `base_url` | `model` |
-   |---|---|---|
-   | Ollama lokal | `http://localhost:11434/v1` | z. B. `qwen3:14b` |
-   | Anthropic (Claude) | `https://api.anthropic.com/v1` | Modellname laut Anbieter |
-   | Google (Gemini) | `https://generativelanguage.googleapis.com/v1beta/openai` | Modellname laut Anbieter |
-   | xAI (Grok) | `https://api.x.ai/v1` | Modellname laut Anbieter |
-
-   Alle vier werden über dieselbe OpenAI-kompatible Schnittstelle
-   (`/chat/completions`) mit `Authorization: Bearer <Token>` angesprochen.
-3. Token **lokal** hinterlegen, nie im Repository:
-   - Umgebungsvariable: `setx COSSACKS_LLM_API_KEY "dein-token"` (danach neue
-     Eingabeaufforderung öffnen), oder
-   - eine Textdatei außerhalb des Repositorys und deren Pfad in `api_key_file`.
-
-   Ein lokales Ollama braucht keinen Token. Hängt ein Proxy mit Token davor,
-   gilt dasselbe wie bei den Cloud-Anbietern.
-4. Starten: `python cossacks_llm_bridge.py --config config.json`
-   Das Programm legt im Spielordner `llm_bridge.on` an. Diese Datei schaltet
-   die Anbindung im Spiel ein; löschen schaltet sie aus.
-5. Spiel starten, Zufallskarte mit Computerspielern (nicht „Leicht“).
-   Entscheidungen samt Begründung stehen im Fenster des Begleitprogramms und
-   in `llm_bridge.log` im Spielordner.
-
-Zum Ausprobieren ohne Spiel und ohne Modell: `python selftest.py`.
-
-Hinweise:
-
-- **Lokale Modelle:** Wenn das Modell lange „nachdenkt“, dauert jede Antwort
-  entsprechend. Über `extra_body` lassen sich anbieterspezifische Felder
-  mitschicken, etwa zum Abschalten des Denkmodus. Unterstützt der Server
-  `response_format` nicht, `json_mode` auf `false` setzen.
-- **Kosten bei Cloud-Anbietern:** eine Anfrage pro `interval_seconds` für alle
-  Computerspieler zusammen.
-- **Mehrspieler:** Nur ein Spieler (am besten der Host) sollte die Anbindung
-  einschalten. Seine Befehle gelten für alle. Das ist ungetestet.
-- **Spielstände:** Die Stellschrauben werden nicht gespeichert. Nach dem Laden
-  stehen sie auf 0, bis das Begleitprogramm sie neu setzt.
-
-### Dateiformate
-
-`llm_state.json` (vom Spiel): pro Nation Ressourcen, Einheiten nach Art,
-Gebäude, Stadtmitte, bekannte Feindarmeen und die aktuellen Stellschrauben,
-dazu `session` (Kennung der laufenden Partie) und `last_seq`.
-
-`llm_orders.txt` (vom Begleitprogramm):
-
-```
-session 123456
-1 2 0 3      <- laufende Nummer, Nation, Stellschraube, Wert
-2 2 2 1
-```
-
-Das Spiel führt jede Zeile genau einmal aus, in aufsteigender Reihenfolge der
-laufenden Nummer, und nur wenn `session` zur laufenden Partie passt.
+- **Patch einspielen** (Original 1.42 nötig, eine Datei wird ersetzt) und
+  selbst bauen: [INSTALLATION.md](INSTALLATION.md)
+- **Lokales oder externes Sprachmodell anbinden** und was die Anbindung im
+  Einzelnen tut: [LLM-ANBINDUNG.md](LLM-ANBINDUNG.md)
 
 ## Grenzen
 
