@@ -533,3 +533,217 @@ int GetEconomyData( byte** EC )
 	*EC = (byte*) &ECO;
 	return sizeof ECO;
 }
+
+//=========================================================================//
+//                 Economy helpers for computer players                    //
+//=========================================================================//
+//The nation scripts (AI\*.dll) only start a project if its price is a small
+//part of EVERY resource in stock. One empty resource therefore blocks nearly
+//all production, while the other resources pile up unused. The helpers below
+//let the computer do what a human would do in that situation: exchange the
+//surplus on its market, and pass surplus on to allies that have run dry.
+//
+//Everything here runs inside the synchronized simulation (it is called from
+//City::ProcessCreation), so it must only read synchronized game state:
+//resource stocks, unit lists and the exchange rates of the nation.
+
+//A stock below this value counts as a bottleneck
+const int kAiLowStock = 2500;
+//Stock that is restored when a bottleneck is found
+const int kAiTargetStock = 6000;
+//A resource is never sold below this stock
+const int kAiSellReserve = 8000;
+//Unbalanced stocks are only evened out while the smallest one is below this
+const int kAiBalanceLimit = 20000;
+
+//An ally with less than this gets help
+const int kAiAllyNeedStock = 1500;
+//Only a nation with at least this much of the resource gives it away
+const int kAiDonorMinStock = 12000;
+//Upper limit for a single gift
+const int kAiMaxGift = 4000;
+
+//Does the nation own a finished market?
+bool AI_HasReadyMarket( byte NI )
+{
+	int N = NtNUnits[NI];
+	word* Units = NatList[NI];
+	for (int i = 0; i < N; i++)
+	{
+		word MID = Units[i];
+		if (MID != 0xFFFF)
+		{
+			OneObject* OB = Group[MID];
+			if (OB && OB->NNUM == NI && OB->Ready && !OB->Sdoxlo && OB->newMons->Rinok)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+//Exchanges surplus resources of a computer player for the ones it lacks.
+//Performs at most one exchange per call.
+void AI_BalanceResourcesOnMarket( byte NI )
+{
+	if (1 == MarketState)
+	{//Market Option is set to 'No Exchange'
+		return;
+	}
+
+	if (!AI_HasReadyMarket( NI ))
+	{
+		return;
+	}
+
+	int Amount[6];
+	double Value[6];
+	for (int i = 0; i < 6; i++)
+	{
+		Amount[i] = XRESRC( NI, ECO.EcResID[i] );
+		//Nominal value, so that 1000 gold and 1000 food are not treated alike
+		Value[i] = double( Amount[i] ) * ECO.ResCostSell1[NI][i];
+	}
+
+	//What to buy: an almost empty stock first, else the least valuable one
+	int Buy = -1;
+	bool Bottleneck = false;
+	for (int i = 0; i < 6; i++)
+	{
+		if (Amount[i] < kAiLowStock && ( -1 == Buy || Amount[i] < Amount[Buy] ))
+		{
+			Buy = i;
+			Bottleneck = true;
+		}
+	}
+	if (-1 == Buy)
+	{
+		Buy = 0;
+		for (int i = 1; i < 6; i++)
+		{
+			if (Value[i] < Value[Buy])
+			{
+				Buy = i;
+			}
+		}
+	}
+
+	//What to sell: the most valuable stock that is above the reserve
+	int Sell = -1;
+	for (int i = 0; i < 6; i++)
+	{
+		if (i != Buy && Amount[i] > kAiSellReserve && ( -1 == Sell || Value[i] > Value[Sell] ))
+		{
+			Sell = i;
+		}
+	}
+	if (-1 == Sell)
+	{
+		return;
+	}
+
+	if (ECO.ResCostBuy[NI][Buy] <= 0 || ECO.ResCostBuy1[NI][Buy] <= 0)
+	{
+		return;
+	}
+	//Units of 'Buy' received for one unit of 'Sell', now and nominally
+	double Rate = ECO.ResCostSell[NI][Sell] / ECO.ResCostBuy[NI][Buy];
+	double NominalRate = ECO.ResCostSell1[NI][Sell] / ECO.ResCostBuy1[NI][Buy];
+	if (Rate <= 0 || Rate * 3 < NominalRate)
+	{//The market is exhausted, wait until the rates recover
+		return;
+	}
+
+	int SellAmount = 0;
+	if (Bottleneck)
+	{//Restore a working stock of the missing resource
+		SellAmount = int( double( kAiTargetStock - Amount[Buy] ) / Rate ) + 1;
+		if (SellAmount > Amount[Sell] / 4)
+		{
+			SellAmount = Amount[Sell] / 4;
+		}
+	}
+	else
+	{
+		if (Amount[Buy] < kAiBalanceLimit && Value[Sell] > Value[Buy] * 8)
+		{//Stocks are badly unbalanced, even them out step by step
+			SellAmount = Amount[Sell] / 10;
+		}
+	}
+
+	if (SellAmount > Amount[Sell] - kAiSellReserve)
+	{
+		SellAmount = Amount[Sell] - kAiSellReserve;
+	}
+	if (SellAmount < 100)
+	{
+		return;
+	}
+
+	ECO.PerformOperation( NI, Sell, Buy, SellAmount );
+}
+
+//Lets a computer player pass surplus resources to an ally (human or computer)
+//that has almost run out of them. The usual 30% transfer fee applies.
+//Performs at most one transfer per call.
+void AI_ShareResourcesWithAllies( byte NI )
+{
+	byte MyMask = NATIONS[NI].NMask;
+	int BestAlly = -1;
+	int BestRes = -1;
+	int BestStock = kAiAllyNeedStock;
+
+	for (int j = 0; j < 7; j++)
+	{
+		if (j != NI && ( NATIONS[j].NMask & MyMask ) && NtNUnits[j] > 0)
+		{
+			for (int i = 0; i < 6; i++)
+			{
+				int ResID = ECO.EcResID[i];
+				int HisStock = XRESRC( j, ResID );
+				if (HisStock < BestStock && XRESRC( NI, ResID ) >= kAiDonorMinStock)
+				{
+					BestStock = HisStock;
+					BestAlly = j;
+					BestRes = ResID;
+				}
+			}
+		}
+	}
+
+	if (-1 == BestAlly)
+	{
+		return;
+	}
+
+	int Gift = XRESRC( NI, BestRes ) / 4;
+	if (Gift > kAiMaxGift)
+	{
+		Gift = kAiMaxGift;
+	}
+	//Same fee as in DoCmdGiveMoney()
+	int Received = Gift - ( 3 * ( Gift / 10 ) );
+	int Taken = -Gift;
+	AddXRESRC( NI, BestRes, Taken );
+	AddXRESRC( BestAlly, BestRes, Received );
+}
+
+extern int tmtmt;
+
+//Called for every computer player each time its city is processed,
+//i.e. once per 8 game ticks. Not used in missions and campaigns.
+void AI_ProcessEconomy( byte NI, byte Difficulty )
+{
+	int Phase = tmtmt >> 3;
+
+	if (7 == ( Phase & 31 ) && Difficulty > 0)
+	{//Every 256 ticks, not on 'Easy'
+		AI_BalanceResourcesOnMarket( NI );
+	}
+
+	if (71 == ( Phase & 127 ))
+	{//Every 1024 ticks
+		AI_ShareResourcesWithAllies( NI );
+	}
+}

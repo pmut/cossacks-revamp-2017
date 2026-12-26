@@ -2175,6 +2175,8 @@ void City::HandleBrigades( int pNP )
 }
 
 void ProduceByAI( byte nat, word Producer, word ID );
+void AI_ProcessEconomy( byte NI, byte Difficulty );
+extern bool NOPAUSE;
 void CmdAddBuildObj( byte NI, word ObjID );
 int SmartCreationUnit( byte NI, int NIndex, int x, int y );
 
@@ -2239,6 +2241,14 @@ void City::ProcessCreation()
 
 		SendAgressors();
 		HandleDefending();
+
+		if ( NOPAUSE && !SCENINF.hLib )
+		{
+			//Random map game: let the computer trade away surplus resources
+			//and help its allies. Missions keep their original balance.
+			//(NOPAUSE: city 0 is also processed while the game is paused)
+			AI_ProcessEconomy( NI, Difficulty );
+		}
 
 		EnumProp();
 		word proj = 0xFFFF;
