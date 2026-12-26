@@ -1578,8 +1578,10 @@ bool City::FindApproximateBuildingPlace( GeneralObject* GO )
 					PORTSY[NPORTS] = OB->RealY >> ( 4 + 7 );
 					NPORTS++;
 				}
-				else if ( OB->NNUM == 0 )
+				else if ( OB->NNUM < 7 && !( OB->NMask&Nat->NMask ) )
 				{
+					//AI fix: was OB->NNUM==0. Towers were always placed
+					//towards player 0, even if he was an ally or the AI itself
 					ne++;
 					exc += OB->RealX >> 11;
 					eyc += OB->RealY >> 11;
@@ -2089,19 +2091,21 @@ void City::HandleBrigades( int pNP )
 	NeedOnStone = ( NeedPS * pNP ) / NN;
 	NeedOnField = pNP - NeedOnWood - NeedOnStone;
 	FreePS = pNP - NN;
-	if ( XRESRC( Nat->NNUM, FoodID ) > 50000 )
+	//AI fix: the thresholds were tested in the wrong order, so the
+	//'more than 75000 food' case could never be reached
+	if ( XRESRC( Nat->NNUM, FoodID ) > 75000 )
 	{
-		NeedOnWood += NeedOnField >> 2;
-		NeedOnStone += NeedOnField >> 2;
-		NeedOnField -= ( NeedOnField >> 2 ) << 1;
+		NeedOnWood += NeedOnField >> 1;
+		NeedOnStone += NeedOnField >> 1;
+		NeedOnField -= ( NeedOnField >> 1 ) << 1;
 	}
 	else
 	{
-		if ( XRESRC( Nat->NNUM, FoodID ) > 75000 )
+		if ( XRESRC( Nat->NNUM, FoodID ) > 50000 )
 		{
-			NeedOnWood += NeedOnField >> 1;
-			NeedOnStone += NeedOnField >> 1;
-			NeedOnField -= ( NeedOnField >> 1 ) << 1;
+			NeedOnWood += NeedOnField >> 2;
+			NeedOnStone += NeedOnField >> 2;
+			NeedOnField -= ( NeedOnField >> 2 ) << 1;
 		}
 	}
 	if ( FreePS < 0 )
@@ -2235,6 +2239,7 @@ void City::ProcessCreation()
 
 		SendAgressors();
 		HandleDefending();
+
 		EnumProp();
 		word proj = 0xFFFF;
 		int NGID = Nat->NGidot;
@@ -4844,9 +4849,11 @@ void ArmyMakeBattleLink( AI_Army* ARM )
 	//check safety
 	int MyForce = 0;
 	int NMEM = 0;
-	for ( int i = 0; i < ARM->NExBrigs; i++ )
+	for ( int b = 0; b < ARM->NExBrigs; b++ )
 	{
-		Brigade* BR = ARM->ExBrigs->Brig;
+		//AI fix: was ARM->ExBrigs->Brig, which counted the first brigade
+		//NExBrigs times and ignored all the others
+		Brigade* BR = ARM->ExBrigs[b].Brig;
 		if ( BR&&BR->NMemb )
 		{
 			int N = BR->NMemb;
@@ -5735,7 +5742,9 @@ void AI_Army::Bitva()
 //1.Erase mines of enemy
 //2.Erase small groups of units
 //3.Erase any capturable objects
-int FindStrongestUnitInCell( int cell, int* MinStrength, byte NAT )
+//AI fix: FriendMask is the team mask of the searching nation. The function
+//used to look for units of player 0 only, whoever that was.
+int FindStrongestUnitInCell( int cell, int* MinStrength, byte FriendMask )
 {
 	cell += VAL_MAXCX + 1;
 	int strength = *MinStrength;
@@ -5751,7 +5760,7 @@ int FindStrongestUnitInCell( int cell, int* MinStrength, byte NAT )
 		if ( MID != 0xFFFF )
 		{
 			OneObject* OB = Group[MID];
-			if ( OB && ( !OB->Sdoxlo ) && OB->NNUM == NAT )
+			if ( OB && ( !OB->Sdoxlo ) && !( OB->NMask&FriendMask ) )
 			{
 				int Dam = OB->Ref.General->MoreCharacter->MaxDam;
 				if ( strength <= Dam )
@@ -5765,20 +5774,20 @@ int FindStrongestUnitInCell( int cell, int* MinStrength, byte NAT )
 	*MinStrength = strength;
 	return BestMID;
 };
-int FindStrongestUnit( int x, int y, byte NAT )
+int FindStrongestUnit( int x, int y, byte FriendMask )
 {
 	int cell = ( y << ( VAL_SHFCX + 1 ) ) + x + x;
 	word MID = 0xFFFF;
 	if ( cell >= 0 )
 	{
 		int Stren = 0;
-		int MID1 = FindStrongestUnitInCell( cell, &Stren, NAT );
+		int MID1 = FindStrongestUnitInCell( cell, &Stren, FriendMask );
 		if ( MID1 != 0xFFFF )MID = MID1;
-		MID1 = FindStrongestUnitInCell( cell + 1, &Stren, NAT );
+		MID1 = FindStrongestUnitInCell( cell + 1, &Stren, FriendMask );
 		if ( MID1 != 0xFFFF )MID = MID1;
-		MID1 = FindStrongestUnitInCell( cell + VAL_MAXCX, &Stren, NAT );
+		MID1 = FindStrongestUnitInCell( cell + VAL_MAXCX, &Stren, FriendMask );
 		if ( MID1 != 0xFFFF )MID = MID1;
-		MID1 = FindStrongestUnitInCell( cell + VAL_MAXCX + 1, &Stren, NAT );
+		MID1 = FindStrongestUnitInCell( cell + VAL_MAXCX + 1, &Stren, FriendMask );
 		if ( MID1 != 0xFFFF )MID = MID1;
 	};
 	return MID;
@@ -5868,13 +5877,14 @@ void A_DiversiaLink( AI_Army* ARM )
 				//2.Search units to capture
 				int N = NtNUnits[0];
 				int NZero = 0;
-				byte mask = 1 << ARM->NI;
+				//AI fix: use the team mask, so allied buildings are never a target
+				byte mask = ARM->NT->NMask;
 				word* EnMids = NatList[0];
 				for ( int MID = 0; MID < MAXOBJECT; MID++ )
 				{
 					//word MID=EnMids[i];
 					OneObject* OB = Group[MID];
-					if ( OB && ( !OB->Sdoxlo ) && ( !OB->NMask&mask ) && ( OB->newMons->Capture || !OB->Ready ) )
+					if ( OB && ( !OB->Sdoxlo ) && !( OB->NMask&mask ) && ( OB->newMons->Capture || !OB->Ready ) )//AI fix: was (!OB->NMask&mask), always false
 					{
 						int N = GetAmountOfProtectors( OB );
 						if ( N < 5 )
@@ -5905,7 +5915,7 @@ void A_DiversiaLink( AI_Army* ARM )
 			{
 				if ( ( !Fear ) && NearDst < 10 )
 				{
-					BestMid = FindStrongestUnit( Enx, Eny, 0 );
+					BestMid = FindStrongestUnit( Enx, Eny, ARM->NT->NMask );
 				};
 				if ( BestMid == 0xFFFF )
 				{
