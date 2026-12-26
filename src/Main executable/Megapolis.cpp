@@ -4592,7 +4592,8 @@ public:
 };
 int GetTopDanger( int Top, byte NI )
 {
-	if ( GNFO.EINF[NI] )return 0;
+	//AI fix: the check was inverted, the function always returned 0
+	if ( !GNFO.EINF[NI] )return 0;
 	Area* AR = TopMap + Top;
 	int MyX = AR->x >> 2;
 	int MyY = AR->y >> 2;
@@ -4615,7 +4616,9 @@ int GetTopDanger( int Top, byte NI )
 };
 int GetTopDanger( int Top, int r, int NI )
 {
-	if ( GNFO.EINF[NI] )return 0;
+	//AI fix: the check was inverted, the function always returned 0,
+	//so armies never noticed that the next zone on their way was too dangerous
+	if ( !GNFO.EINF[NI] )return 0;
 	if ( !NAreas )return 0;
 	Area* AR = TopMap + Top;
 	int MyX = AR->x >> 2;
