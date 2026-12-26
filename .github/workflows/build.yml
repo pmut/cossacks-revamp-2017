@@ -24,12 +24,17 @@ jobs:
 
       - uses: microsoft/setup-msbuild@v2
 
+      # Only CommCore (static lib) and the main executable are needed: the patch
+      # replaces dmcr.exe only. IChat/IntExplorer link against dmcr.lib and stay
+      # unchanged from the original release, so they are not built here.
       - name: Build (Release, Win32)
         shell: pwsh
-        run: >
-          msbuild src/Cossacks.sln /m /nologo /v:minimal
-          /p:Configuration=Release /p:Platform=x86
-          /p:PlatformToolset=v143 /p:WindowsTargetPlatformVersion=10.0
+        run: |
+          $common = '/nologo','/v:minimal','/p:Configuration=Release','/p:Platform=Win32','/p:PlatformToolset=v143','/p:WindowsTargetPlatformVersion=10.0'
+          msbuild "src/CommCore library/CommCore library.vcxproj" @common
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          msbuild "src/Main executable/Cossacks.vcxproj" @common
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Version label
         id: ver
