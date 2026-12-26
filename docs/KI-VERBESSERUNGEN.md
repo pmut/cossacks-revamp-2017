@@ -4,11 +4,10 @@ Dieser Fork ändert an *Cossacks: Back to War 1.42* (cossacks-revamp-2017) nur
 eines: das Verhalten der Computerspieler. Grafik, Netzwerk, Regeln und Bedienung
 sind unverändert.
 
-> **Stand:** Der Spielcode ist nur syntaktisch geprüft (keine neuen
-> Compilerfehler gegenüber dem Original), aber noch **nicht in Visual Studio
-> gebaut und nicht im Spiel getestet**. Das Begleitprogramm für die
-> LLM-Anbindung ist gegen einen nachgebauten Modellserver getestet, nicht
-> gegen das laufende Spiel. Schwellenwerte sind Schätzungen.
+> **Stand:** Der Spielcode wird bei jedem Push von GitHub Actions gebaut,
+> ist aber **noch kaum im Spiel getestet**. Die Verarbeitung der
+> Modellantworten ist mit Testfällen geprüft, die Verbindung zu echten
+> Modellen noch nicht. Schwellenwerte sind Schätzungen.
 
 ## Warum
 
@@ -72,25 +71,26 @@ Die Stellschrauben gehören zum Spielstand und werden ausschließlich über den
 neuen Spielbefehl 97 geändert. Der läuft wie jeder Spielerbefehl durch den
 Befehlspuffer, wird also aufgezeichnet und an alle Mitspieler verteilt.
 
-### 4. LLM-Anbindung (`tools/llm_bridge`)
+### 4. LLM-Anbindung (eingebaut)
 
 Ein Sprachmodell kann die vier Stellschrauben etwa einmal pro Minute setzen. Es
 steuert keine Einheiten.
 
 ```
-Spiel ──schreibt──▶ llm_state.json ──▶ Begleitprogramm ──HTTP + Bearer-Token──▶ Modell
-Spiel ◀──liest──── llm_orders.txt ◀── Begleitprogramm ◀──────── JSON-Antwort ──┘
+Spielschleife ──Lage──▶ Hintergrund-Thread ──HTTP + Bearer-Token──▶ Modell
+Spielschleife ◀─Werte── Hintergrund-Thread ◀──────── JSON-Antwort ──┘
 ```
 
-- Das Spiel tauscht nur Dateien aus und wartet nie auf das Netzwerk.
+- Die Anfrage läuft in einem Hintergrund-Thread; das Spiel wartet nie auf
+  das Netzwerk.
 - Antwortet das Modell nicht oder unsinnig, spielt die KI einfach weiter wie
-  ohne Anbindung. Jeder Wert wird im Begleitprogramm und noch einmal im Spiel
-  auf den erlaubten Bereich begrenzt.
+  ohne Anbindung. Jeder Wert wird geprüft und auf den erlaubten Bereich
+  begrenzt.
 - Menschliche Spieler werden nie gesteuert.
 - Eingerichtet wird alles im Spiel unter **Options → AI Adviser (LLM)…**:
   Anbieter, Adresse, Modell, API-Key (Strg+V fügt ein) und Abfrageintervall.
-  Das Spiel startet das Begleitprogramm auf Wunsch selbst und beendet es mit
-  dem Spiel. Python 3 muss installiert sein.
+  „Test connection“ prüft die Verbindung sofort. Es wird kein weiteres
+  Programm gebraucht; das Spiel nutzt die HTTP-Bibliothek von Windows.
 
 ## Installieren und einrichten
 

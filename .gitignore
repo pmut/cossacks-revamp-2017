@@ -1,8 +1,9 @@
-# local settings and secrets of the LLM bridge - never commit these
-tools/llm_bridge/config.json
-llm_bridge.cfg
-tools/llm_bridge/*.key
-tools/llm_bridge/*.token
+# settings of the LLM adviser (contain the API key) - never commit these
+llm_adviser.cfg
+llm_adviser.log
+llm_core_test
+llm_core_test.exe
+*.obj
 __pycache__/
 *.pyc
 

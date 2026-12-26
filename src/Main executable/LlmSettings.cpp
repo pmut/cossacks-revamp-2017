@@ -1,10 +1,9 @@
 //=========================================================================//
-//              LLM adviser: settings and bridge process                   //
+//              LLM adviser: settings and built-in HTTP client             //
 //=========================================================================//
-//The settings page (Options -> AI Adviser, see ProcessAiAdviserOptions() in
-//Interface.cpp) edits LLMSET. They are kept in llm_bridge.cfg in the game
-//folder, a plain "key=value" file that the bridge program
-//(llm_bridge\cossacks_llm_bridge.py) reads as well:
+//The settings page (Options -> AI Adviser, ProcessAiAdviserOptions() in
+//Interface.cpp) edits LLMSET. The settings are kept in llm_adviser.cfg in the
+//game folder, a plain "key=value" file:
 //
 //  enabled=1
 //  provider=0
@@ -12,28 +11,40 @@
 //  model=qwen3:14b
 //  api_key=
 //  interval_seconds=45
-//  autostart=1
-//  python=pyw
 //
-//"enabled" is mirrored by the file llm_bridge.on, which is what the game
-//itself checks every few seconds (AiBridge_Process in AiDirector.cpp).
+//A background thread asks the model. Windows' own HTTP library (WinHTTP) is
+//used, so no other program is needed. The thread never touches the game:
 //
-//With autostart the game runs the bridge as a hidden child process inside a
-//job object, so that it ends together with the game, even after a crash.
+//  main thread, every 3 s (AiBridge_Process in AiDirector.cpp):
+//      LlmAdvisor_PostState()     copies the state of the computer players
+//      LlmAdvisor_TakeDecisions() takes the model's latest answer, which the
+//                                 game turns into recorded game commands
+//  background thread, every "interval" seconds:
+//      question from the latest state -> POST <base_url>/chat/completions
+//      -> check the answer (LlmCore.cpp) -> decisions for the main thread
 //
-//Nothing here touches the simulation: the bridge only proposes orders, which
-//AiDirector.cpp turns into recorded game commands.
+//Every exchange is written to llm_adviser.log in the game folder.
 
 #include <windows.h>
+#include <winhttp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <string>
 #include "LlmSettings.h"
 
-static const char* kCfgFile = "llm_bridge.cfg";
-static const char* kSwitchFile = "llm_bridge.on";
-static const char* kLogFile = "llm_bridge.log";
-static const char* kScript = "llm_bridge\\cossacks_llm_bridge.py";
+#pragma comment( lib, "winhttp.lib" )
+
+#ifndef WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3
+#define WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3 0x00002000
+#endif
+#ifndef WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
+#define WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY 4
+#endif
+
+static const char* kCfgFile = "llm_adviser.cfg";
+static const char* kLogFile = "llm_adviser.log";
 
 const char* LLM_ProviderName[LLM_NPROVIDERS] = {
 	"Ollama (local)",
@@ -62,12 +73,35 @@ static const char* kPresetModel[LLM_NPROVIDERS] = {
 
 const int LLM_IntervalSeconds[LLM_NINTERVALS] = { 20, 30, 45, 60, 90, 120 };
 
+static const int kTimeoutMs = 90000;    //answer of the model
+static const int kMaxTokens = 1000;
+static const DWORD kStaleStateMs = 20000; //older state: no game is running
+
 LlmSettings LLMSET;
 
-static HANDLE BridgeProcess = NULL;
-static HANDLE BridgeJob = NULL;
-static DWORD BridgeStartError = 0;   //GetLastError() of the last failed start
-static bool BridgeScriptMissing = false;
+//--- shared between the main thread and the background thread (Lock) ---
+static CRITICAL_SECTION Lock;
+static bool LockReady = false;
+static LlmSettings Shared;            //settings the thread works with
+static bool TestWanted = false;
+static LlmSettings TestSettings;
+static LlmState State;
+static unsigned int StateSession = 0;
+static bool StateMission = false;
+static bool StatePaused = false;
+static DWORD StateTime = 0;           //0 = no state yet
+static LlmDecision Decisions[LLM_MAX_NATIONS];
+static int NDecisions = 0;
+static unsigned int DecisionSession = 0;
+static std::string StatusLine;
+//------------------------------------------------------------------------
+
+static HANDLE Thread = NULL;
+static HANDLE WakeEvent = NULL;
+static volatile LONG StopThread = 0;
+static HINTERNET Session = NULL;      //closed on exit to abort a request
+static bool NoJsonMode = false;       //server refused response_format
+static DWORD TestDoneAt = 0;          //the test result stays on screen for a while
 
 //-------------------------------------------------------------------------//
 
@@ -98,7 +132,7 @@ static void Trim( char* s )
 
 static int IntervalIndex( int Seconds )
 {
-	int Best = 2;
+	int Best = 0;
 	for (int i = 0; i < LLM_NINTERVALS; i++)
 	{
 		if (LLM_IntervalSeconds[i] <= Seconds)
@@ -119,28 +153,15 @@ void LlmSettings_ApplyPreset( LlmSettings* S, int Provider )
 	CopyLimited( S->Model, kPresetModel[Provider], sizeof( S->Model ) );
 }
 
-static void SetDefaults( LlmSettings* S )
-{
-	memset( S, 0, sizeof( *S ) );
-	S->Enabled = 0;
-	S->Provider = 0;
-	LlmSettings_ApplyPreset( S, 0 );
-	S->Interval = 2; //45 s
-	S->AutoStart = 1;
-	CopyLimited( S->Python, "pyw", sizeof( S->Python ) );
-}
-
 static void LoadSettings( LlmSettings* S )
 {
-	SetDefaults( S );
-	//Older setups switched the bridge on by creating llm_bridge.on by hand
-	S->Enabled = ( INVALID_FILE_ATTRIBUTES != GetFileAttributes( kSwitchFile ) );
+	memset( S, 0, sizeof( *S ) );
+	LlmSettings_ApplyPreset( S, 0 );
+	S->Interval = 2; //45 s
 
 	FILE* F = fopen( kCfgFile, "r" );
 	if (!F)
 	{
-		//Without a settings file the user runs the bridge by hand, as before
-		S->AutoStart = 0;
 		return;
 	}
 	char Line[1024];
@@ -184,29 +205,18 @@ static void LoadSettings( LlmSettings* S )
 		{
 			S->Interval = IntervalIndex( atoi( Val ) );
 		}
-		else if (!strcmp( Key, "autostart" ))
-		{
-			S->AutoStart = atoi( Val ) != 0;
-		}
-		else if (!strcmp( Key, "python" ))
-		{
-			if (Val[0])
-			{
-				CopyLimited( S->Python, Val, sizeof( S->Python ) );
-			}
-		}
 	}
 	fclose( F );
 }
 
-static bool SaveSettings( const LlmSettings* S )
+static void SaveSettings( const LlmSettings* S )
 {
 	FILE* F = fopen( kCfgFile, "w" );
 	if (!F)
 	{
-		return false;
+		return;
 	}
-	fprintf( F, "# Written by the game (Options -> AI Adviser). Read by llm_bridge\\cossacks_llm_bridge.py.\n" );
+	fprintf( F, "# Written by the game (Options -> AI Adviser).\n" );
 	fprintf( F, "# Contains your API key: do not share this file.\n" );
 	fprintf( F, "enabled=%d\n", S->Enabled ? 1 : 0 );
 	fprintf( F, "provider=%d\n", S->Provider );
@@ -214,140 +224,452 @@ static bool SaveSettings( const LlmSettings* S )
 	fprintf( F, "model=%s\n", S->Model );
 	fprintf( F, "api_key=%s\n", S->ApiKey );
 	fprintf( F, "interval_seconds=%d\n", LLM_IntervalSeconds[S->Interval] );
-	fprintf( F, "autostart=%d\n", S->AutoStart ? 1 : 0 );
-	fprintf( F, "python=%s\n", S->Python );
 	fclose( F );
-	return true;
-}
-
-static void SetSwitchFile( bool On )
-{
-	if (On)
-	{
-		FILE* F = fopen( kSwitchFile, "a" );
-		if (F)
-		{
-			fclose( F );
-		}
-	}
-	else
-	{
-		DeleteFile( kSwitchFile );
-	}
 }
 
 //-------------------------------------------------------------------------//
 
-static bool BridgeRunning()
+static void Log( const std::string& Text )
 {
-	return BridgeProcess && WAIT_TIMEOUT == WaitForSingleObject( BridgeProcess, 0 );
-}
-
-static void StopBridge()
-{
-	if (BridgeJob)
-	{//Ends the whole tree: the "pyw" launcher starts pythonw.exe as a child
-		TerminateJobObject( BridgeJob, 0 );
-	}
-	else if (BridgeRunning())
-	{
-		TerminateProcess( BridgeProcess, 0 );
-	}
-	if (BridgeProcess)
-	{
-		WaitForSingleObject( BridgeProcess, 2000 );
-		CloseHandle( BridgeProcess );
-		BridgeProcess = NULL;
-	}
-}
-
-static void StartBridge()
-{
-	StopBridge();
-	BridgeStartError = 0;
-	BridgeScriptMissing = ( INVALID_FILE_ATTRIBUTES == GetFileAttributes( kScript ) );
-	if (BridgeScriptMissing)
+	FILE* F = fopen( kLogFile, "a" );
+	if (!F)
 	{
 		return;
 	}
-
-	char Cmd[512];
-	_snprintf( Cmd, sizeof( Cmd ) - 1, "%s \"%s\"", LLMSET.Python, kScript );
-	Cmd[sizeof( Cmd ) - 1] = 0;
-
-	if (!BridgeJob)
+	char Stamp[16];
+	time_t Now = time( NULL );
+	strftime( Stamp, sizeof( Stamp ), "%H:%M:%S", localtime( &Now ) );
+	size_t Pos = 0;
+	while (Pos < Text.size())
 	{
-		BridgeJob = CreateJobObject( NULL, NULL );
-		if (BridgeJob)
+		size_t Nl = Text.find( '\n', Pos );
+		std::string Line = Text.substr( Pos, Nl == std::string::npos ? std::string::npos : Nl - Pos );
+		if (!Line.empty())
 		{
-			JOBOBJECT_EXTENDED_LIMIT_INFORMATION Limits;
-			memset( &Limits, 0, sizeof( Limits ) );
-			Limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-			if (!SetInformationJobObject( BridgeJob, JobObjectExtendedLimitInformation, &Limits, sizeof( Limits ) ))
+			fprintf( F, "%s %s\n", Stamp, Line.c_str() );
+		}
+		if (Nl == std::string::npos)
+		{
+			break;
+		}
+		Pos = Nl + 1;
+	}
+	fclose( F );
+}
+
+//Status line for the settings page; also logged if it changed
+static void SetStatus( const std::string& Text, bool ToLog )
+{
+	char Stamp[16];
+	time_t Now = time( NULL );
+	strftime( Stamp, sizeof( Stamp ), "%H:%M:%S", localtime( &Now ) );
+	bool Changed;
+	EnterCriticalSection( &Lock );
+	std::string Old = StatusLine.size() > 9 ? StatusLine.substr( 9 ) : "";
+	Changed = ( Old != Text );
+	StatusLine = std::string( Stamp ) + " " + Text;
+	LeaveCriticalSection( &Lock );
+	if (ToLog && Changed)
+	{
+		Log( Text );
+	}
+}
+
+static std::wstring Widen( const std::string& S )
+{
+	if (S.empty())
+	{
+		return std::wstring();
+	}
+	int N = MultiByteToWideChar( CP_UTF8, 0, S.c_str(), int( S.size() ), NULL, 0 );
+	std::wstring W( N, L'\0' );
+	MultiByteToWideChar( CP_UTF8, 0, S.c_str(), int( S.size() ), &W[0], N );
+	return W;
+}
+
+static std::string WinHttpErrorText( DWORD Err )
+{
+	switch (Err)
+	{
+	case ERROR_WINHTTP_TIMEOUT:
+		return "no answer in time (model too slow or server not reachable)";
+	case ERROR_WINHTTP_NAME_NOT_RESOLVED:
+		return "server name not found (check the server URL)";
+	case ERROR_WINHTTP_CANNOT_CONNECT:
+		return "cannot connect (server not running, wrong address or port, or firewall)";
+	case ERROR_WINHTTP_CONNECTION_ERROR:
+		return "connection lost";
+	case ERROR_WINHTTP_SECURE_FAILURE:
+		return "secure connection failed (https certificate or TLS problem)";
+	case ERROR_WINHTTP_INVALID_URL:
+	case ERROR_WINHTTP_UNRECOGNIZED_SCHEME:
+		return "server URL is not valid (must start with http:// or https://)";
+	case ERROR_WINHTTP_OPERATION_CANCELLED:
+		return "cancelled";
+	}
+	char b[64];
+	sprintf( b, "network error %u", (unsigned int) Err );
+	return b;
+}
+
+static bool OpenSession()
+{
+	if (Session)
+	{
+		return true;
+	}
+	Session = WinHttpOpen( L"CossacksAiAdviser/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+		WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0 );
+	if (!Session)
+	{//Before Windows 8.1
+		Session = WinHttpOpen( L"CossacksAiAdviser/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+			WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0 );
+	}
+	if (!Session)
+	{
+		return false;
+	}
+	DWORD Protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
+	if (!WinHttpSetOption( Session, WINHTTP_OPTION_SECURE_PROTOCOLS, &Protocols, sizeof( Protocols ) ))
+	{//Windows without TLS 1.3 support
+		Protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
+		WinHttpSetOption( Session, WINHTTP_OPTION_SECURE_PROTOCOLS, &Protocols, sizeof( Protocols ) );
+	}
+	WinHttpSetTimeouts( Session, 15000, 15000, 30000, kTimeoutMs );
+	return true;
+}
+
+//POST of a JSON body. Returns false on network errors (*Error says why);
+//otherwise *Status is the HTTP status and *Response the body.
+static bool HttpPost( const std::string& Url, const std::string& Key, const std::string& Body,
+	int* Status, std::string* Response, std::string* Error )
+{
+	if (!OpenSession())
+	{
+		*Error = WinHttpErrorText( GetLastError() );
+		return false;
+	}
+	std::wstring WUrl = Widen( Url );
+	URL_COMPONENTS UC;
+	memset( &UC, 0, sizeof( UC ) );
+	UC.dwStructSize = sizeof( UC );
+	UC.dwSchemeLength = (DWORD) -1;
+	UC.dwHostNameLength = (DWORD) -1;
+	UC.dwUrlPathLength = (DWORD) -1;
+	UC.dwExtraInfoLength = (DWORD) -1;
+	if (WUrl.empty() || !WinHttpCrackUrl( WUrl.c_str(), 0, 0, &UC ))
+	{
+		*Error = WinHttpErrorText( ERROR_WINHTTP_INVALID_URL );
+		return false;
+	}
+	std::wstring Host( UC.lpszHostName, UC.dwHostNameLength );
+	std::wstring Path( UC.lpszUrlPath, UC.dwUrlPathLength );
+	if (UC.lpszExtraInfo)
+	{
+		Path += std::wstring( UC.lpszExtraInfo, UC.dwExtraInfoLength );
+	}
+	bool Secure = ( UC.nScheme == INTERNET_SCHEME_HTTPS );
+
+	bool Ok = false;
+	HINTERNET Connect = WinHttpConnect( Session, Host.c_str(), UC.nPort, 0 );
+	HINTERNET Request = Connect ? WinHttpOpenRequest( Connect, L"POST", Path.c_str(), NULL,
+		WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, Secure ? WINHTTP_FLAG_SECURE : 0 ) : NULL;
+	if (Request)
+	{
+		std::wstring Headers = L"Content-Type: application/json\r\n";
+		if (!Key.empty())
+		{
+			Headers += L"Authorization: Bearer " + Widen( Key ) + L"\r\n";
+		}
+		if (WinHttpSendRequest( Request, Headers.c_str(), (DWORD) -1L, (LPVOID) Body.data(),
+			(DWORD) Body.size(), (DWORD) Body.size(), 0 )
+			&& WinHttpReceiveResponse( Request, NULL ))
+		{
+			DWORD Code = 0;
+			DWORD Size = sizeof( Code );
+			WinHttpQueryHeaders( Request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+				WINHTTP_HEADER_NAME_BY_INDEX, &Code, &Size, WINHTTP_NO_HEADER_INDEX );
+			*Status = int( Code );
+			Response->clear();
+			Ok = true;
+			while (true)
 			{
-				CloseHandle( BridgeJob );
-				BridgeJob = NULL;
+				DWORD Avail = 0;
+				if (!WinHttpQueryDataAvailable( Request, &Avail ))
+				{
+					Ok = false;
+					break;
+				}
+				if (!Avail)
+				{
+					break;
+				}
+				std::string Chunk( Avail, '\0' );
+				DWORD Read = 0;
+				if (!WinHttpReadData( Request, &Chunk[0], Avail, &Read ))
+				{
+					Ok = false;
+					break;
+				}
+				Response->append( Chunk.data(), Read );
+				if (Response->size() > 4 * 1024 * 1024)
+				{
+					break;
+				}
 			}
 		}
 	}
-
-	STARTUPINFO SI;
-	memset( &SI, 0, sizeof( SI ) );
-	SI.cb = sizeof( SI );
-	PROCESS_INFORMATION PI;
-	memset( &PI, 0, sizeof( PI ) );
-	//Started suspended so that it is in the job before it can start children
-	if (!CreateProcess( NULL, Cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW | CREATE_SUSPENDED,
-		NULL, NULL, &SI, &PI ))
+	if (!Ok)
 	{
-		BridgeStartError = GetLastError();
-		if (!BridgeStartError)
-		{
-			BridgeStartError = 1;
-		}
-		return;
+		*Error = WinHttpErrorText( GetLastError() );
 	}
-	if (BridgeJob && !AssignProcessToJobObject( BridgeJob, PI.hProcess ))
-	{//Not fatal; StopBridge() falls back to TerminateProcess
-		CloseHandle( BridgeJob );
-		BridgeJob = NULL;
+	if (Request)
+	{
+		WinHttpCloseHandle( Request );
 	}
-	ResumeThread( PI.hThread );
-	CloseHandle( PI.hThread );
-	BridgeProcess = PI.hProcess;
+	if (Connect)
+	{
+		WinHttpCloseHandle( Connect );
+	}
+	return Ok;
 }
 
-static void UpdateBridge()
+//Asks the model once. Returns false and fills *Error on any failure.
+static bool AskModel( const LlmSettings& S, const std::string& System, const std::string& User,
+	int MaxTokens, std::string* Content, double* Seconds, std::string* Error )
 {
-	if (LLMSET.Enabled && LLMSET.AutoStart)
+	std::string Url = S.BaseUrl;
+	while (!Url.empty() && Url[Url.size() - 1] == '/')
 	{
-		StartBridge(); //restarts, so that a changed Python command takes effect
+		Url.erase( Url.size() - 1 );
+	}
+	if (Url.empty())
+	{
+		*Error = "no server URL";
+		return false;
+	}
+	if (!S.Model[0])
+	{
+		*Error = "no model name";
+		return false;
+	}
+	Url += "/chat/completions";
+
+	std::string Question = User;
+	if (!strncmp( S.Model, "qwen3", 5 ))
+	{//Qwen3 thinks at length before it answers; this asks it not to
+		Question += " /no_think";
+	}
+
+	DWORD Start = GetTickCount();
+	for (int Attempt = 0; Attempt < 2; Attempt++)
+	{
+		std::string Body = LlmCore_BuildRequest( S.Model, System, Question, !NoJsonMode, MaxTokens, 0.2 );
+		int Status = 0;
+		std::string Response;
+		if (!HttpPost( Url, S.ApiKey, Body, &Status, &Response, Error ))
+		{
+			return false;
+		}
+		if (Status == 200)
+		{
+			*Seconds = ( GetTickCount() - Start ) / 1000.0;
+			return LlmCore_ExtractContent( Response, Content, Error );
+		}
+		std::string Detail = LlmCore_ErrorText( Response );
+		if (Status == 400 && !NoJsonMode && Detail.find( "response_format" ) != std::string::npos)
+		{//The server does not know the JSON mode: ask again without it
+			NoJsonMode = true;
+			continue;
+		}
+		char b[48];
+		sprintf( b, "server answered HTTP %d", Status );
+		*Error = b;
+		if (Status == 401 || Status == 403)
+		{
+			*Error += " (API key missing or not valid)";
+		}
+		else if (Status == 404)
+		{
+			*Error += " (check server URL and model name)";
+		}
+		else if (Status == 429)
+		{
+			*Error += " (rate limit or no credit left)";
+		}
+		if (!Detail.empty())
+		{
+			*Error += ": " + Detail;
+		}
+		return false;
+	}
+	*Error = "server refused the request";
+	return false;
+}
+
+//-------------------------------------------------------------------------//
+
+static void RunTest( const LlmSettings& S )
+{
+	SetStatus( "Testing the connection...", false );
+	std::string Content, Error;
+	double Seconds = 0;
+	if (AskModel( S, "You check a connection. Reply with the JSON object {\"ok\": true} and nothing else.",
+		"Are you there?", 200, &Content, &Seconds, &Error ))
+	{
+		char b[64];
+		sprintf( b, " answered in %.1f s.", Seconds );
+		SetStatus( std::string( "Test OK: " ) + LlmCore_Printable( S.Model, 60 ) + b, true );
 	}
 	else
 	{
-		StopBridge();
-		BridgeStartError = 0;
-		BridgeScriptMissing = false;
+		SetStatus( "Test failed: " + Error, true );
 	}
 }
+
+static DWORD WINAPI ThreadMain( LPVOID )
+{
+	DWORD LastAsk = 0;
+	bool Asked = false;
+	unsigned int LastSession = 0;
+
+	while (!StopThread)
+	{
+		EnterCriticalSection( &Lock );
+		LlmSettings S = Shared;
+		bool Test = TestWanted;
+		LlmSettings T = TestSettings;
+		TestWanted = false;
+		LlmState St = State;
+		unsigned int Sess = StateSession;
+		bool Mission = StateMission;
+		bool Paused = StatePaused;
+		DWORD Age = StateTime ? GetTickCount() - StateTime : 0xFFFFFFFF;
+		LeaveCriticalSection( &Lock );
+
+		if (Test)
+		{
+			RunTest( T );
+			TestDoneAt = GetTickCount();
+			if (!TestDoneAt)
+			{
+				TestDoneAt = 1;
+			}
+			continue;
+		}
+		bool ShowTest = TestDoneAt && GetTickCount() - TestDoneAt < 30000;
+
+		DWORD Wait = 2000;
+		if (!S.Enabled)
+		{
+			if (!ShowTest)
+			{
+				SetStatus( "The adviser is switched off.", false );
+			}
+		}
+		else if (Age > kStaleStateMs)
+		{
+			if (!ShowTest)
+			{
+				SetStatus( "Waiting for a game (random map with computer players).", false );
+			}
+		}
+		else if (Mission)
+		{
+			SetStatus( "A mission is running: the adviser works on random maps only.", true );
+		}
+		else if (Paused)
+		{
+			SetStatus( "Game paused.", false );
+		}
+		else
+		{
+			int NAdvise = 0;
+			std::string Question = LlmCore_BuildQuestion( St, &NAdvise );
+			DWORD Interval = LLM_IntervalSeconds[S.Interval] * 1000;
+			if (!NAdvise)
+			{
+				SetStatus( "No computer players to advise (only humans, or all on easy).", true );
+			}
+			else if (!Asked || Sess != LastSession || GetTickCount() - LastAsk >= Interval)
+			{
+				Asked = true;
+				LastSession = Sess;
+				LastAsk = GetTickCount();
+				SetStatus( "Asking the model...", false );
+				std::string Content, Error, Reasons;
+				double Seconds = 0;
+				if (!AskModel( S, LlmCore_SystemPrompt(), Question, kMaxTokens, &Content, &Seconds, &Error ))
+				{
+					SetStatus( Error, true );
+				}
+				else
+				{
+					LlmDecision D[LLM_MAX_NATIONS];
+					int N = LlmCore_ParseOrders( Content, St, D, LLM_MAX_NATIONS, &Reasons, &Error );
+					if (N < 0)
+					{
+						SetStatus( "unusable answer from the model: " + Error, true );
+						Log( "answer was: " + LlmCore_Printable( Content, 300 ) );
+					}
+					else
+					{
+						EnterCriticalSection( &Lock );
+						memcpy( Decisions, D, sizeof( D[0] ) * N );
+						NDecisions = N;
+						DecisionSession = Sess;
+						LeaveCriticalSection( &Lock );
+						Log( Reasons );
+						char b[96];
+						sprintf( b, "Model answered in %.1f s with orders for %d computer player(s).", Seconds, N );
+						SetStatus( b, true );
+					}
+				}
+				continue;
+			}
+			else
+			{
+				Wait = 1000;
+			}
+		}
+		WaitForSingleObject( WakeEvent, Wait );
+	}
+	return 0;
+}
+
+//-------------------------------------------------------------------------//
 
 void LlmSettings_Startup()
 {
 	LoadSettings( &LLMSET );
-	if (LLMSET.Enabled && LLMSET.AutoStart)
-	{
-		StartBridge();
+	InitializeCriticalSection( &Lock );
+	LockReady = true;
+	Shared = LLMSET;
+	StatusLine.clear();
+	WakeEvent = CreateEvent( NULL, FALSE, FALSE, NULL );
+	DWORD Id;
+	Thread = CreateThread( NULL, 0, &ThreadMain, NULL, 0, &Id );
+	if (Thread)
+	{//Keep the game smooth
+		SetThreadPriority( Thread, THREAD_PRIORITY_BELOW_NORMAL );
 	}
 }
 
 void LlmSettings_Shutdown()
 {
-	StopBridge();
-	if (BridgeJob)
+	if (!Thread)
 	{
-		CloseHandle( BridgeJob );
-		BridgeJob = NULL;
+		return;
 	}
+	InterlockedExchange( &StopThread, 1 );
+	SetEvent( WakeEvent );
+	//Closing the session aborts a request that is still waiting for the model
+	if (Session)
+	{
+		WinHttpCloseHandle( Session );
+	}
+	WaitForSingleObject( Thread, 3000 );
+	//If it is still busy, the process ends it on exit
 }
 
 void LlmSettings_Apply( const LlmSettings* S )
@@ -356,88 +678,89 @@ void LlmSettings_Apply( const LlmSettings* S )
 	Trim( LLMSET.BaseUrl );
 	Trim( LLMSET.Model );
 	Trim( LLMSET.ApiKey );
-	Trim( LLMSET.Python );
-	if (!LLMSET.Python[0])
-	{
-		CopyLimited( LLMSET.Python, "pyw", sizeof( LLMSET.Python ) );
-	}
 	SaveSettings( &LLMSET );
-	SetSwitchFile( LLMSET.Enabled != 0 );
-	UpdateBridge();
+	if (LockReady)
+	{
+		EnterCriticalSection( &Lock );
+		bool ServerChanged = strcmp( Shared.BaseUrl, LLMSET.BaseUrl ) != 0;
+		Shared = LLMSET;
+		LeaveCriticalSection( &Lock );
+		if (ServerChanged)
+		{
+			NoJsonMode = false;
+		}
+		SetEvent( WakeEvent );
+	}
 }
 
-//-------------------------------------------------------------------------//
-
-//Last non-empty line of llm_bridge.log
-static void LastLogLine( char* Dest, int Len )
+void LlmAdvisor_Test( const LlmSettings* S )
 {
-	Dest[0] = 0;
-	FILE* F = fopen( kLogFile, "rb" );
-	if (!F)
+	if (!LockReady)
 	{
 		return;
 	}
-	char Buf[600];
-	fseek( F, 0, SEEK_END );
-	long Size = ftell( F );
-	long Start = Size > (long) sizeof( Buf ) - 1 ? Size - (long) sizeof( Buf ) + 1 : 0;
-	fseek( F, Start, SEEK_SET );
-	size_t N = fread( Buf, 1, sizeof( Buf ) - 1, F );
-	fclose( F );
-	Buf[N] = 0;
-	while (N > 0 && ( Buf[N - 1] == '\n' || Buf[N - 1] == '\r' || Buf[N - 1] == ' ' ))
-	{
-		Buf[--N] = 0;
-	}
-	char* Line = strrchr( Buf, '\n' );
-	Line = Line ? Line + 1 : Buf;
-	//The game fonts know only plain ASCII
-	char* d = Dest;
-	for (char* s = Line; *s && d - Dest < Len - 1; s++)
-	{
-		*d++ = ( *s >= 32 && *s < 127 ) ? *s : '?';
-	}
-	*d = 0;
+	LlmSettings T = *S;
+	Trim( T.BaseUrl );
+	Trim( T.Model );
+	Trim( T.ApiKey );
+	EnterCriticalSection( &Lock );
+	TestSettings = T;
+	TestWanted = true;
+	StatusLine = "Testing the connection...";
+	LeaveCriticalSection( &Lock );
+	SetEvent( WakeEvent );
 }
 
-void LlmBridge_StatusText( char* Dest, int Len )
+void LlmAdvisor_StatusText( char* Dest, int Len )
 {
-	char Log[300];
-	LastLogLine( Log, sizeof( Log ) );
+	std::string S;
+	if (LockReady)
+	{
+		EnterCriticalSection( &Lock );
+		S = StatusLine;
+		LeaveCriticalSection( &Lock );
+	}
+	CopyLimited( Dest, LlmCore_Printable( S, Len - 1 ).c_str(), Len );
+}
 
-	if (!LLMSET.Enabled)
+bool LlmAdvisor_Enabled()
+{
+	return LLMSET.Enabled != 0;
+}
+
+void LlmAdvisor_PostState( const LlmState& S, unsigned int Sess, bool Mission, bool Paused )
+{
+	if (!LockReady)
 	{
-		_snprintf( Dest, Len - 1, "The adviser is switched off." );
+		return;
 	}
-	else if (!LLMSET.AutoStart)
+	EnterCriticalSection( &Lock );
+	State = S;
+	StateSession = Sess;
+	StateMission = Mission;
+	StatePaused = Paused;
+	StateTime = GetTickCount();
+	if (!StateTime)
 	{
-		_snprintf( Dest, Len - 1, "Start the bridge yourself. %s", Log[0] ? Log : "No message from it yet." );
+		StateTime = 1;
 	}
-	else if (BridgeScriptMissing)
+	LeaveCriticalSection( &Lock );
+}
+
+int LlmAdvisor_TakeDecisions( unsigned int Sess, LlmDecision* Out, int MaxOut )
+{
+	if (!LockReady)
 	{
-		_snprintf( Dest, Len - 1, "Missing: %s (unpack the whole patch into the game folder)", kScript );
+		return 0;
 	}
-	else if (BridgeStartError == ERROR_FILE_NOT_FOUND || BridgeStartError == ERROR_PATH_NOT_FOUND)
+	int N = 0;
+	EnterCriticalSection( &Lock );
+	if (DecisionSession == Sess)
 	{
-		_snprintf( Dest, Len - 1, "Python not found (\"%s\"). Install Python 3 or enter its path.", LLMSET.Python );
+		N = NDecisions < MaxOut ? NDecisions : MaxOut;
+		memcpy( Out, Decisions, sizeof( Out[0] ) * N );
 	}
-	else if (BridgeStartError)
-	{
-		_snprintf( Dest, Len - 1, "Cannot start the bridge (Windows error %u).", (unsigned int) BridgeStartError );
-	}
-	else if (BridgeRunning())
-	{
-		_snprintf( Dest, Len - 1, "Running. %s", Log[0] ? Log : "Waiting for a game." );
-	}
-	else if (BridgeProcess)
-	{
-		DWORD Code = 0;
-		GetExitCodeProcess( BridgeProcess, &Code );
-		_snprintf( Dest, Len - 1, "Bridge ended (code %u). %s", (unsigned int) Code, Log );
-	}
-	else
-	{
-		_snprintf( Dest, Len - 1, "Bridge not started yet. Press Apply." );
-	}
-	Dest[Len - 1] = 0;
+	NDecisions = 0;
+	LeaveCriticalSection( &Lock );
+	return N;
 }

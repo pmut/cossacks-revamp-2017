@@ -1,0 +1,71 @@
+//LLM adviser, platform independent part: builds the question for the model,
+//the HTTP request body, and reads and checks the model's answer.
+//No Windows or game headers here, so it can be unit tested on its own
+//(tools/llm_core_test.cpp). The network part is in LlmSettings.cpp.
+
+#ifndef LLM_CORE_H
+#define LLM_CORE_H
+
+#include <string>
+
+#define LLM_MAX_NATIONS 8
+#define LLM_NDIRECTIVES 4 //same order as AID_* in AiDirector.h
+
+//What the model learns about one nation
+struct LlmNation
+{
+	int Nation;
+	bool Computer;
+	int TeamMask;     //two nations are allies if their masks share a bit
+	int Difficulty;   //0 = easy: not advised
+	int Res[6];       //wood, gold, stone, food, iron, coal
+	int Units[5];     //peasants, infantry, cavalry, artillery, ships
+	int Buildings;
+	int Towers;
+	int ArmyProducers;
+	bool Market;
+	int EnemyNearTown;
+	int Directive[LLM_NDIRECTIVES];
+};
+
+struct LlmState
+{
+	int PeaceTimeLeft;
+	int Tick;
+	int N;
+	LlmNation Nations[LLM_MAX_NATIONS];
+};
+
+//The model's choice for one computer player, already checked and clamped
+struct LlmDecision
+{
+	int Nation;
+	int Value[LLM_NDIRECTIVES]; //military 0-4, stance 0-2, target 0 or nation+1, armysize 1-4
+};
+
+const char* LlmCore_SystemPrompt();
+
+//Compact JSON description of the game for the model. *NAdvise receives the
+//number of computer players the model has to advise.
+std::string LlmCore_BuildQuestion( const LlmState& S, int* NAdvise );
+
+//Body of a POST to <base_url>/chat/completions (OpenAI-compatible)
+std::string LlmCore_BuildRequest( const std::string& Model, const std::string& System,
+	const std::string& User, bool JsonMode, int MaxTokens, double Temperature );
+
+//Takes choices[0].message.content out of a successful answer
+bool LlmCore_ExtractContent( const std::string& Body, std::string* Content, std::string* Error );
+
+//Takes error.message (or the start of the body) out of a failed answer
+std::string LlmCore_ErrorText( const std::string& Body );
+
+//Reads the orders out of the model's text. Returns the number of decisions
+//(0..MaxOut) or -1 if the text holds no usable orders (*Error says why).
+//*Log receives one line per decision with the model's reason.
+int LlmCore_ParseOrders( const std::string& Content, const LlmState& S,
+	LlmDecision* Out, int MaxOut, std::string* Log, std::string* Error );
+
+//Replaces everything but printable ASCII, for the log and the game fonts
+std::string LlmCore_Printable( const std::string& Text, size_t MaxLen );
+
+#endif

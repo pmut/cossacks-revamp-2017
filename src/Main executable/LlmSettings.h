@@ -1,8 +1,10 @@
-//Settings of the LLM adviser (Options -> AI Adviser) and control of the
-//bridge program tools/llm_bridge. See LlmSettings.cpp and docs/LLM-ANBINDUNG.md.
+//LLM adviser: settings (Options -> AI Adviser) and the built-in client that
+//asks the model over HTTP. See LlmSettings.cpp and docs/LLM-ANBINDUNG.md.
 
 #ifndef LLM_SETTINGS_H
 #define LLM_SETTINGS_H
+
+#include "LlmCore.h"
 
 #define LLM_NPROVIDERS 5
 #define LLM_PROVIDER_CUSTOM 4
@@ -10,14 +12,12 @@
 
 struct LlmSettings
 {
-	int Enabled;        //0/1: the game exchanges data with the bridge (llm_bridge.on)
+	int Enabled;        //0/1
 	int Provider;       //index into LLM_ProviderName
 	char BaseUrl[256];  //OpenAI-compatible endpoint without /chat/completions
 	char Model[128];
 	char ApiKey[512];   //bearer token, may be empty (local Ollama)
 	int Interval;       //index into LLM_IntervalSeconds
-	int AutoStart;      //0/1: the game starts and stops the bridge itself
-	char Python[128];   //command that runs Python, e.g. "pyw" or "C:\Python312\pythonw.exe"
 };
 
 extern LlmSettings LLMSET;
@@ -27,14 +27,26 @@ extern const int LLM_IntervalSeconds[LLM_NINTERVALS];
 //Fills BaseUrl and Model with the defaults of a provider (not for "custom")
 void LlmSettings_ApplyPreset( LlmSettings* S, int Provider );
 
-//Reads llm_bridge.cfg; at game start, also starts the bridge if wanted
+//Reads llm_adviser.cfg and starts the background thread (at game start)
 void LlmSettings_Startup();
-//Stops the bridge when the game exits
+//Stops the background thread (at game exit)
 void LlmSettings_Shutdown();
-//Writes llm_bridge.cfg, switches llm_bridge.on and (re)starts or stops the bridge
+//Takes new settings and writes llm_adviser.cfg
 void LlmSettings_Apply( const LlmSettings* S );
 
-//One line for the settings page: is the bridge running, and its last message
-void LlmBridge_StatusText( char* Dest, int Len );
+//Sends a short test question with the given settings; the result appears in
+//the status text
+void LlmAdvisor_Test( const LlmSettings* S );
+
+//One line for the settings page
+void LlmAdvisor_StatusText( char* Dest, int Len );
+
+//--- called from the game loop (AiDirector.cpp), main thread only ---
+
+bool LlmAdvisor_Enabled();
+//Latest state of the game; Session changes when a new game starts
+void LlmAdvisor_PostState( const LlmState& S, unsigned int Session, bool Mission, bool Paused );
+//Decisions of the model for this session that were not taken yet
+int LlmAdvisor_TakeDecisions( unsigned int Session, LlmDecision* Out, int MaxOut );
 
 #endif

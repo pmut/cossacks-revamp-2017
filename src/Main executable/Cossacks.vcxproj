@@ -173,6 +173,7 @@
     <ClCompile Include="DrawForms.cpp" />
     <ClCompile Include="AiDirector.cpp" />
     <ClCompile Include="LlmSettings.cpp" />
+    <ClCompile Include="LlmCore.cpp" />
     <ClCompile Include="Economy.cpp" />
     <ClCompile Include="EinfoClass.cpp" />
     <ClCompile Include="ExConst.cpp" />
@@ -303,6 +304,7 @@
     <ClInclude Include="Masks.h" />
     <ClInclude Include="AiDirector.h" />
     <ClInclude Include="LlmSettings.h" />
+    <ClInclude Include="LlmCore.h" />
     <ClInclude Include="Megapolis.h" />
     <ClInclude Include="Menu.h" />
     <ClInclude Include="Mgraph.h" />

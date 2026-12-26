@@ -6178,6 +6178,7 @@ static void AiAdviser_BuildBackground( SQPicture* Pic )
 	//Labels and the fields that change their kind
 	const R Clear[] = {
 		{ 92, 204, 238, 242 }, { 92, 282, 238, 368 }, { 92, 410, 238, 469 }, { 92, 491, 238, 523 },
+		{ 238, 491, 268, 523 }, //check box of "Save Replay"
 		{ 238, 313, 510, 367 }, //"Music Volume", "Sound Volume" -> input fields
 		{ 238, 412, 510, 469 }  //"Game Mode", "Scrolling Speed" -> input field, combo box
 	};
@@ -6263,7 +6264,7 @@ static void ProcessAiAdviserOptions()
 	MMenu.addTextButton( nullptr, 104, 343, "Model", &WhiteFont, &WhiteFont, &WhiteFont, 0 );
 	MMenu.addTextButton( nullptr, 104, 421, "API Key", &WhiteFont, &WhiteFont, &WhiteFont, 0 );
 	MMenu.addTextButton( nullptr, 104, 447, "Ask Every", &WhiteFont, &WhiteFont, &WhiteFont, 0 );
-	MMenu.addTextButton( nullptr, 104, 499, "Auto-start", &WhiteFont, &WhiteFont, &WhiteFont, 0 );
+	MMenu.addTextButton( nullptr, 104, 499, "Connection", &WhiteFont, &WhiteFont, &WhiteFont, 0 );
 
 	//Status line in the empty row; the text button gets a long buffer that is
 	//overwritten every second
@@ -6282,18 +6283,16 @@ static void ProcessAiAdviserOptions()
 	MMenu.addGP_Button( nullptr, 270, 418, BTNS.GPID, 24, 23 );
 	InputBox* IBKey = MMenu.addInputBox( nullptr, 275, 418, S.ApiKey, sizeof( S.ApiKey ), 228, 22, &YellowFont, &WhiteFont );
 	IBKey->Anonim = 1;
-	MMenu.addGP_Button( nullptr, 270, 496, BTNS.GPID, 24, 23 );
-	InputBox* IBPython = MMenu.addInputBox( nullptr, 275, 496, S.Python, sizeof( S.Python ), 228, 22, &YellowFont, &WhiteFont );
 	AiAdviser_SetHint( IBUrl, "Address of the model server (OpenAI-compatible API, without /chat/completions)" );
 	AiAdviser_SetHint( IBModel, "Model name as the provider spells it" );
 	AiAdviser_SetHint( IBKey, "Bearer token of the provider. Ctrl+V pastes. Leave empty for a local Ollama" );
-	AiAdviser_SetHint( IBPython, "Command that runs Python 3, e.g. pyw or C:\\Python312\\pythonw.exe" );
 
-	//Auto-start check box
-	GP_Button* AUTO = MMenu.addGP_Button( nullptr, 240, 496, BTNS.GPID, 20, 19 );
-	AUTO->OnUserClick = &MMItemChoose;
-	AUTO->UserParam = 77;
-	AiAdviser_SetHint( AUTO, "Start the bridge program with the game and stop it on exit" );
+	//"Test connection": the input frame of the last row serves as a button
+	GP_Button* TEST = MMenu.addGP_Button( nullptr, 270, 496, BTNS.GPID, 24, 23 );
+	TEST->OnUserClick = &MMItemChoose;
+	TEST->UserParam = 79;
+	AiAdviser_SetHint( TEST, "Ask the model a short test question with the values above" );
+	MMenu.addTextButton( nullptr, 388, 500, "Test connection", &YellowFont, &YellowFont, &YellowFont, 1 );
 
 	//Combo boxes are added last, so their open lists are drawn on top
 	ComboBox* CInterval = MMenu.addGP_ComboBox( nullptr, 240, 444, BTNS.GPID, 0, 9, 0, &WhiteFont, &YellowFont, nullptr );
@@ -6324,18 +6323,16 @@ static void ProcessAiAdviserOptions()
 	KeyPressed = 0;
 	do
 	{
-		AUTO->ActiveFrame = S.AutoStart ? 22 : 20;
-		AUTO->PassiveFrame = S.AutoStart ? 21 : 19;
-
 		ProcessMessages();
 		StdKeys();
 		MMenu.MarkToDraw();
 		MMenu.ProcessDialogs();
 		MMenu.RefreshView();
 
-		if (ItemChoose == 77)
-		{
-			S.AutoStart = !S.AutoStart;
+		if (ItemChoose == 79)
+		{//Test with the values on the page, applied or not
+			LlmAdvisor_Test( &S );
+			LastStatus = 0;
 			ItemChoose = -1;
 		}
 		if (CProvider->CurLine != PrevProvider)
@@ -6350,7 +6347,7 @@ static void ProcessAiAdviserOptions()
 		if (GetTickCount() - LastStatus > 1000)
 		{
 			LastStatus = GetTickCount();
-			LlmBridge_StatusText( Status->Message, 161 );
+			LlmAdvisor_StatusText( Status->Message, 161 );
 			AiAdviser_FitText( Status->Message, &SmallYellowFont, 400 );
 		}
 		if (pp)
@@ -6358,7 +6355,7 @@ static void ProcessAiAdviserOptions()
 			SlowLoadPalette( "2\\agew_1.pal" );
 			pp = 0;
 		}
-	} while (ItemChoose == -1 || ItemChoose == 77);
+	} while (ItemChoose == -1);
 
 	if (ItemChoose == mcmOk)
 	{

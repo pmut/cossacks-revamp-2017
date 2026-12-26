@@ -2,7 +2,7 @@
 
 # Cossacks: Back to War 1.42
 
-> **This fork: better computer players.** Bug fixes in the army and raid logic, computer players that trade and share surplus resources, an "AI director" that pushes army production when a nation is rich, and an optional bridge that lets a language model (local Ollama or a hosted API with a bearer token) set the strategy of the computer players. Not yet built or play-tested. It is a patch for the original 1.42 release: you replace `dmcr.exe`. Documentation (German): [what and why](docs/KI-VERBESSERUNGEN.md), [installation](docs/INSTALLATION.md), [LLM bridge](docs/LLM-ANBINDUNG.md).
+> **This fork: better computer players.** Bug fixes in the army and raid logic, computer players that trade and share surplus resources, an "AI director" that pushes army production when a nation is rich, and an optional built-in adviser that lets a language model (local Ollama or a hosted API with a bearer token) set the strategy of the computer players, configured in-game under Options. Built automatically, barely play-tested yet. It is a patch for the original 1.42 release: you replace `dmcr.exe`. Documentation (German): [what and why](docs/KI-VERBESSERUNGEN.md), [installation](docs/INSTALLATION.md), [LLM bridge](docs/LLM-ANBINDUNG.md).
 
 <br/>
 

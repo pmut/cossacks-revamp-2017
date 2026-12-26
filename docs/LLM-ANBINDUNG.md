@@ -4,14 +4,125 @@ Mit der Anbindung berät ein Sprachmodell die Computerspieler. Es läuft
 entweder lokal (Ollama) oder bei einem Anbieter (Claude, Gemini, Grok) und wird
 über eine OpenAI-kompatible Schnittstelle mit Bearer-Token angesprochen.
 
-Voraussetzung ist die gepatchte `dmcr.exe`, siehe
+Die Anbindung ist **in die gepatchte `dmcr.exe` eingebaut**. Es wird kein
+weiteres Programm und kein Python gebraucht. Installation des Patches:
 [INSTALLATION.md](INSTALLATION.md).
 
-> **Stand:** Das Begleitprogramm ist gegen einen nachgebauten Modellserver
-> getestet. Das Zusammenspiel mit dem laufenden Spiel und mit echten Modellen
-> ist noch nicht erprobt.
+> **Stand:** Die Verarbeitung von Fragen und Antworten ist mit Testfällen
+> geprüft (`tools/llm_core_test.cpp`, läuft bei jedem Build). Das
+> Zusammenspiel mit dem laufenden Spiel und mit echten Modellen ist noch nicht
+> erprobt.
 
-## Teil 1: Was die Anbindung tut
+## Teil 1: Einrichtung
+
+### Die Einstellungsseite
+
+Im Hauptmenü **Options** öffnen und in der Zeile über „Save Replay“ auf
+**AI Adviser (LLM)…** klicken.
+
+| Feld | Bedeutung |
+|---|---|
+| Adviser | `Off` oder `On`. |
+| Provider | Ollama (lokal), Anthropic Claude, Google Gemini, xAI Grok oder eigener Server. Die Auswahl füllt Server-URL und Modell mit Vorschlägen. |
+| Server URL | Adresse der Schnittstelle ohne `/chat/completions`. |
+| Model | Modellname, wie der Anbieter ihn schreibt. |
+| API Key | Bearer-Token des Anbieters. Wird als `*` angezeigt. **Strg+V fügt ihn aus der Zwischenablage ein.** Für ein lokales Ollama leer lassen. |
+| Ask Every | Abstand zwischen zwei Anfragen (20 bis 120 Sekunden). |
+| Connection | **Test connection** stellt dem Modell sofort eine kurze Testfrage mit den Werten auf der Seite, auch wenn sie noch nicht übernommen sind. |
+
+**Apply** speichert und übernimmt, **Cancel** verwirft die Änderungen.
+
+Unter den Feldern steht eine Statuszeile, die sich jede Sekunde aktualisiert,
+zum Beispiel `Test OK: qwen3:14b answered in 2.3 s.` oder während einer
+Partie `Model answered in 6.4 s with orders for 3 computer player(s).` Die
+Meldungen sind unten erklärt.
+
+Die Einstellungen stehen in `llm_adviser.cfg` im Spielordner, **samt API-Key
+im Klartext**. Die Datei nicht weitergeben.
+
+### A) Lokales Modell mit Ollama
+
+```
+ollama pull qwen3:14b
+```
+
+Provider **Ollama (local)** wählen. Server-URL `http://localhost:11434/v1`
+und Modell `qwen3:14b` sind voreingestellt, API Key bleibt leer.
+
+- **Ollama auf einem anderen Rechner** (z. B. dem mit der Grafikkarte):
+  Server-URL `http://<Adresse>:11434/v1`. Ollama muss dort so gestartet sein,
+  dass es Verbindungen aus dem Netz annimmt (Umgebungsvariable
+  `OLLAMA_HOST=0.0.0.0`), und die Firewall muss Port 11434 durchlassen.
+- **Proxy mit Token vor Ollama:** Provider **Custom server**, Adresse des
+  Proxys als Server-URL, Token als API Key.
+- **Denkmodus:** Bei Modellen, deren Name mit `qwen3` beginnt, hängt das Spiel
+  `/no_think` an die Frage an, damit das Modell nicht lange vorab nachdenkt.
+
+### B) Externer Anbieter mit Bearer-Token
+
+| Provider | Server-URL (voreingestellt) | Modell (Vorschlag) |
+|---|---|---|
+| Anthropic Claude | `https://api.anthropic.com/v1` | `claude-haiku-5-5` |
+| Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-2.5-flash` |
+| xAI Grok | `https://api.x.ai/v1` | `grok-3-mini` |
+
+Die Modellnamen sind nur ein Startpunkt; die Anbieter benennen ihre Modelle
+regelmäßig um. Meldet der Test `HTTP 404`, den aktuellen Namen beim Anbieter
+nachsehen. Ein kleines, schnelles Modell reicht für diese Aufgabe.
+
+Den API-Key beim Anbieter erzeugen, kopieren und im Feld **API Key** mit
+**Strg+V** einfügen. Das Spiel schickt ihn als
+`Authorization: Bearer <Key>` und schreibt ihn nie in das Protokoll.
+
+Kosten: eine Anfrage pro Intervall für alle Computerspieler zusammen, mit
+einigen hundert bis wenigen tausend Token je Anfrage, abhängig von der Zahl
+der Nationen.
+
+### Prüfen, ob es läuft
+
+1. Auf der Einstellungsseite **Test connection** drücken. Die Statuszeile
+   muss `Test OK` melden.
+2. `Adviser` auf `On`, **Apply**.
+3. Eine Zufallskarte mit Computerspielern beginnen, deren Stufe nicht
+   „Leicht“ ist.
+4. `llm_adviser.log` im Spielordner zeigt jede Entscheidung mit Begründung:
+
+   ```
+   21:40:12 nation 2: military 3, stance 0, target 1, armysize 2 -- rich, weakest enemy is 1
+   21:40:12 Model answered in 6.4 s with orders for 3 computer player(s).
+   ```
+
+   Die Einstellungsseite ist nur im Hauptmenü erreichbar. Nach der Partie
+   zeigt ihre Statuszeile die letzte Meldung, alle früheren stehen im
+   Protokoll.
+
+### Meldungen und ihre Bedeutung
+
+| Meldung | Ursache |
+|---|---|
+| `The adviser is switched off.` | `Adviser` steht auf `Off`. |
+| `Waiting for a game …` | Keine Partie läuft. Normal im Menü. |
+| `A mission is running …` | Missionen und Kampagnen sind ausgenommen. |
+| `Game paused.` | Während der Pause wird nicht gefragt. |
+| `No computer players to advise …` | Nur Menschen oder nur Computerspieler auf „Leicht“. |
+| `cannot connect …` | Server läuft nicht, Adresse oder Port falsch, Firewall. |
+| `server name not found …` | Tippfehler in der Server-URL. |
+| `no answer in time …` | Modell zu langsam (Grenze 90 s) oder Server hängt. |
+| `secure connection failed …` | https-Problem, z. B. Proxy mit eigenem Zertifikat. |
+| `server answered HTTP 401` / `403` | API Key fehlt oder ist ungültig. |
+| `server answered HTTP 404` | Server-URL oder Modellname stimmt nicht. |
+| `server answered HTTP 429` | Zu viele Anfragen oder kein Guthaben mehr beim Anbieter. |
+| `unusable answer from the model …` | Kein lesbares JSON. Anderes Modell wählen; die Antwort steht im Protokoll. |
+
+Hinter einer HTTP-Meldung steht, soweit vorhanden, die Fehlermeldung des
+Servers im Wortlaut.
+
+### Abschalten
+
+`Adviser` auf `Off`, **Apply**. Die zuletzt gesetzten Werte gelten bis zum
+Ende der Partie weiter.
+
+## Teil 2: Was die Anbindung tut
 
 ### Die Rollen
 
@@ -20,7 +131,7 @@ Voraussetzung ist die gepatchte `dmcr.exe`, siehe
 | Volk-Skript (`AI\*.dll`) | Baut Stadt und Armee nach fester Liste. Unverändert. |
 | Engine (`dmcr.exe`) | Führt Einheiten, Armeen, Handel. Enthält den KI-Direktor. |
 | KI-Direktor | Vier Stellschrauben pro Computerspieler, die Skript und Engine beeinflussen. |
-| Begleitprogramm (`cossacks_llm_bridge.py`) | Liest die Lage, fragt das Modell, prüft die Antwort, schreibt Anweisungen. |
+| KI-Berater (in `dmcr.exe`) | Fragt das Modell im Hintergrund, prüft die Antwort, gibt die Werte an den Direktor. |
 | Sprachmodell | Wählt die Werte der vier Stellschrauben. Sonst nichts. |
 
 Das Modell steuert **keine einzelnen Einheiten**, baut nichts und sieht kein
@@ -29,23 +140,26 @@ Bild. Es bekommt Zahlen und gibt Zahlen zurück.
 ### Der Ablauf
 
 ```
-          alle 3 s                              alle 45 s (einstellbar)
-Spiel ──────────────▶ llm_state.json ──▶ Begleitprogramm ──────────────▶ Modell
-Spiel ◀────────────── llm_orders.txt ◀── Begleitprogramm ◀── JSON-Antwort ──┘
-          alle 3 s
+             alle 3 s                          alle 45 s (einstellbar)
+Spielschleife ───────▶ Lage ───▶ Hintergrund-Thread ──── HTTP + Bearer ────▶ Modell
+Spielschleife ◀─────── Werte ◀── Hintergrund-Thread ◀──── JSON-Antwort ─────┘
+             alle 3 s
 ```
 
-1. Liegt im Spielordner die Datei `llm_bridge.on`, schreibt das Spiel alle
-   3 Sekunden `llm_state.json` und liest `llm_orders.txt`.
-2. Das Begleitprogramm liest den Zustand und schickt **eine** Anfrage für alle
-   Computerspieler zusammen an das Modell.
-3. Es prüft die Antwort (siehe „Sicherungen“) und schreibt nur die Werte, die
-   sich gegenüber dem aktuellen Stand ändern, in `llm_orders.txt`.
-4. Das Spiel wandelt jede Zeile in einen Spielbefehl um. Der läuft durch
-   denselben Befehlspuffer wie Mausklicks eines Spielers, wird also in
-   Aufzeichnungen gespeichert und im Netzwerkspiel an alle verteilt.
+1. Ist der Berater eingeschaltet, übergibt die Spielschleife alle 3 Sekunden
+   eine Zusammenfassung der Lage an einen Hintergrund-Thread.
+2. Der Thread schickt im eingestellten Abstand **eine** Anfrage für alle
+   Computerspieler zusammen an das Modell. Dafür nutzt er WinHTTP, die
+   HTTP-Bibliothek von Windows.
+3. Er prüft die Antwort (siehe „Sicherungen“) und legt die Entscheidungen
+   bereit.
+4. Die Spielschleife nimmt sie beim nächsten Durchlauf und erzeugt für jeden
+   Wert, der sich ändert, einen Spielbefehl. Der läuft durch denselben
+   Befehlspuffer wie Mausklicks eines Spielers, wird also in Aufzeichnungen
+   gespeichert und im Netzwerkspiel an alle verteilt.
 
-Das Spiel wartet nie auf das Modell. Es tauscht nur kleine Dateien aus.
+Das Spiel wartet nie auf das Modell; Netzwerk und Wartezeit liegen allein im
+Hintergrund-Thread.
 
 ### Was das Modell über die Partie erfährt
 
@@ -93,8 +207,8 @@ Nation mit der Nummer Wert − 1 bevorzugen: Armeen suchen zuerst feindliche
 Armeen im Umkreis von 20 Kartenzellen um die Gebäude dieser Nation. Steht dort
 keine, gilt die nächstgelegene feindliche Armee wie im Original. Gibt es gar
 keine feindliche Armee mehr, werden zuerst einzelne Einheiten der bevorzugten
-Nation gesucht. Verbündete und ausgeschiedene Nationen werden ignoriert. Im Begleitprogramm nennt das Modell
-einfach die Nummer der Nation; die Umrechnung auf Wert + 1 geschieht dort.
+Nation gesucht. Verbündete und ausgeschiedene Nationen werden ignoriert. Das Modell nennt
+einfach die Nummer der Nation; die Umrechnung auf Wert + 1 macht das Spiel.
 
 **`armysize` (Nr. 3), Werte 1–4.** Die Mindestgröße, ab der aus gesammelten
 Truppen eine Armee gebildet wird und losmarschiert, wird mit diesem Wert
@@ -105,8 +219,9 @@ Alle vier wirken nur auf Zufallskarten und nicht bei Computerspielern auf
 
 ### Was das Modell gesagt bekommt
 
-Das Begleitprogramm schickt eine feste Einweisung (im Quelltext unter
-`SYSTEM_PROMPT`, auf Englisch) und den Zustand als JSON. Die Einweisung
+Das Spiel schickt eine feste Einweisung (im Quelltext
+`LlmCore_SystemPrompt()` in `src/Main executable/LlmCore.cpp`, auf Englisch)
+und den Zustand als JSON. Die Einweisung
 erklärt die vier Stellschrauben und gibt Faustregeln, etwa: verteidigen, wenn
 viele Feinde nahe der Stadt stehen; schwächsten Gegner bevorzugen oder den,
 den Verbündete schon angreifen; größere Armeen gegen starke Verteidiger.
@@ -125,213 +240,29 @@ anpassen lässt.
 
 ### Sicherungen
 
-- Das Begleitprogramm schneidet Denkabschnitte (`<think>…</think>`) und
-  Code-Rahmen ab und nimmt nur das JSON.
+- Denkabschnitte (`<think>…</think>`) und Code-Rahmen in der Antwort werden
+  abgeschnitten, nur das JSON zählt.
 - Jeder Wert wird auf den erlaubten Bereich begrenzt; Unlesbares wird zum
   Standardwert.
 - Anweisungen für menschliche Spieler, unbekannte Nationen oder doppelte
   Einträge werden verworfen. Ein Verbündeter als Ziel wird abgelehnt.
-- Das Spiel prüft jede Zeile noch einmal selbst und begrenzt die Werte erneut.
-- Pro Austausch nimmt das Spiel höchstens 16 Anweisungen an.
+- Lehnt der Server die Anforderung von reinem JSON (`response_format`) ab,
+  fragt das Spiel automatisch ohne sie erneut.
 - Antwortet das Modell nicht, zu spät oder unbrauchbar, bleiben die letzten
   Werte stehen und die Computerspieler spielen weiter.
+- Antworten, die zu einer früheren Partie gehören, werden verworfen.
 - Während eine Aufzeichnung abgespielt wird, ist die Anbindung aus.
 
 ### Zeitverhalten
 
-Zwischen Lage und Wirkung liegen: bis zu 3 s (Zustand schreiben), die
-Antwortzeit des Modells, bis zu 3 s (Anweisungen lesen). Bei einer Anfrage
+Zwischen Lage und Wirkung liegen: bis zu 3 s (Lage übergeben), die
+Antwortzeit des Modells, bis zu 3 s (Werte übernehmen). Bei einer Anfrage
 alle 45 s sind auch 10–20 s Antwortzeit unkritisch, weil es um Entscheidungen
 für die nächsten Minuten geht.
 
-## Teil 2: Einrichtung
-
-Benötigt wird Python 3 von [python.org](https://www.python.org/downloads/windows/).
-Zusatzpakete sind nicht nötig. Der Ordner `llm_bridge\` aus dem Patch muss im
-Spielordner liegen.
-
-### Im Spiel einrichten (empfohlen)
-
-Im Hauptmenü **Options** öffnen und in der leeren Zeile über „Save Replay“
-auf **AI Adviser (LLM)…** klicken. Die Seite hat diese Felder:
-
-| Feld | Bedeutung |
-|---|---|
-| Adviser | `Off` oder `On`. Nur mit `On` tauscht das Spiel Daten mit dem Begleitprogramm aus. |
-| Provider | Ollama (lokal), Anthropic Claude, Google Gemini, xAI Grok oder eigener Server. Die Auswahl füllt Server-URL und Modell mit Vorschlägen. |
-| Server URL | Adresse der Schnittstelle ohne `/chat/completions`. Für Ollama auf einem anderen Rechner hier dessen Adresse eintragen. |
-| Model | Modellname, wie der Anbieter ihn schreibt. |
-| API Key | Bearer-Token des Anbieters. Wird als `*` angezeigt. **Strg+V fügt ihn aus der Zwischenablage ein.** Für ein lokales Ollama leer lassen. |
-| Ask Every | Abstand zwischen zwei Anfragen an das Modell (20 bis 120 Sekunden). |
-| Auto-start | Kästchen an: Das Spiel startet das Begleitprogramm unsichtbar im Hintergrund und beendet es mit dem Spiel. Das Feld daneben ist der Befehl für Python, Standard `pyw` (der Python-Starter von python.org, ohne Konsolenfenster). Alternativ der volle Pfad, z. B. `C:\Python312\pythonw.exe`. |
-
-**Apply** speichert und startet das Begleitprogramm neu, **Cancel** verwirft
-die Änderungen. Unter den Feldern steht eine Statuszeile mit der letzten
-Meldung des Begleitprogramms, z. B. `Running. 21:40:12 model answered in
-6.4 s, …`. Sie wird jede Sekunde aktualisiert. Die Meldungen sind unten
-erklärt.
-
-Die Modellnamen der Vorschläge sind ein Startpunkt. Die Anbieter benennen
-ihre Modelle regelmäßig um; meldet die Statuszeile `HTTP 404`, den aktuellen
-Namen beim Anbieter nachsehen.
-
-Die Einstellungen landen in `llm_bridge.cfg` im Spielordner, **samt API-Key im
-Klartext**. Die Datei nicht weitergeben. Das Begleitprogramm liest sie bei
-jeder Änderung neu, ein Neustart ist nicht nötig.
-
-Meldungen, die nur die Einstellungsseite zeigt:
-
-| Statuszeile | Ursache |
-|---|---|
-| `Python not found ("pyw")` | Python 3 ist nicht installiert, oder der Befehl stimmt nicht. Vollen Pfad zu `pythonw.exe` eintragen. |
-| `Missing: llm_bridge\cossacks_llm_bridge.py` | Der Ordner `llm_bridge\` wurde nicht in den Spielordner entpackt. |
-| `Bridge ended (code …)` | Das Begleitprogramm hat sich beendet. Der Text dahinter ist seine letzte Meldung. |
-| `Start the bridge yourself.` | Auto-start ist aus. Das Begleitprogramm wie unten beschrieben von Hand starten. |
-
-### Alternativ: Begleitprogramm von Hand starten
-
-Das ist nur nötig, wenn Auto-start aus ist oder das Begleitprogramm auf einem
-anderen Rechner laufen soll. Ist `llm_bridge.cfg` vorhanden, haben deren Werte
-Vorrang vor `config.json`.
-
-1. Im Ordner `llm_bridge` die Datei `config.example.json` nach `config.json`
-   kopieren.
-2. `game_dir` auf den Spielordner setzen. Schrägstriche vorwärts schreiben:
-   `"C:/Games/Cossacks142"`.
-3. `base_url` und `model` für den gewünschten Anbieter eintragen (unten).
-4. Starten:
-
-   ```
-   python cossacks_llm_bridge.py --config config.json
-   ```
-
-   Ohne `llm_bridge.cfg` legt das Programm `llm_bridge.on` im Spielordner an
-   und schaltet die Anbindung damit ein. Danach wartet es auf eine laufende
-   Partie.
-5. Spiel starten und eine Zufallskarte mit Computerspielern beginnen, deren
-   Stufe nicht „Leicht“ ist.
-
-Reihenfolge von Spiel und Begleitprogramm ist egal.
-
-### A) Lokales Modell mit Ollama
-
-```
-ollama pull qwen3:14b
-```
-
-```json
-"base_url": "http://localhost:11434/v1",
-"model": "qwen3:14b"
-```
-
-Ein Token ist nicht nötig; Ollama ignoriert ihn.
-
-- **Ollama auf einem anderen Rechner** (z. B. dem mit der Grafikkarte):
-  `base_url` auf `http://<Adresse>:11434/v1` setzen. Ollama muss dort so
-  gestartet sein, dass es Verbindungen aus dem Netz annimmt (Umgebungsvariable
-  `OLLAMA_HOST=0.0.0.0`).
-- **Proxy mit Token vor Ollama:** `base_url` auf die Adresse des Proxys setzen
-  und den Token wie unter B) hinterlegen.
-- **Denkmodus:** Modelle wie Qwen3 denken vor der Antwort. Das kostet Zeit und
-  bringt hier wenig. Abschalten lässt es sich je nach Ollama-Version über ein
-  Zusatzfeld, z. B. `"extra_body": {"reasoning_effort": "none"}`. Wenn die
-  Antworten trotzdem lange dauern, `timeout_seconds` erhöhen.
-- **`json_mode`:** Meldet der Server einen Fehler zu `response_format`, auf
-  `false` setzen.
-
-### B) Externer Anbieter mit Bearer-Token
-
-| Anbieter | `base_url` |
-|---|---|
-| Anthropic (Claude) | `https://api.anthropic.com/v1` |
-| Google (Gemini) | `https://generativelanguage.googleapis.com/v1beta/openai` |
-| xAI (Grok) | `https://api.x.ai/v1` |
-
-`model` ist der Modellname, wie ihn der Anbieter aktuell nennt. Ein kleines,
-schnelles Modell reicht für diese Aufgabe.
-
-Der Token wird **lokal** hinterlegt und gehört nicht in `config.json`:
-
-- Im Spiel im Feld **API Key** (siehe oben). Er landet dann in
-  `llm_bridge.cfg` und hat Vorrang vor den beiden folgenden Wegen.
-- Umgebungsvariable (empfohlen), in einer Eingabeaufforderung:
-
-  ```
-  setx COSSACKS_LLM_API_KEY "dein-token"
-  ```
-
-  Danach eine neue Eingabeaufforderung öffnen und das Begleitprogramm dort
-  starten.
-- Oder eine Textdatei, die nur den Token enthält, außerhalb des Repositorys;
-  ihren Pfad in `api_key_file` eintragen.
-
-Das Programm schickt den Token als `Authorization: Bearer <Token>` und
-schreibt ihn nie in das Protokoll. Beim Start steht dort nur „token set“ oder
-„token not set“.
-
-Kosten: eine Anfrage pro `interval_seconds` für alle Computerspieler zusammen,
-mit einigen hundert bis wenigen tausend Token je Anfrage, abhängig von der
-Zahl der Nationen.
-
-### Alle Einstellungen in `config.json`
-
-| Feld | Standard | Bedeutung |
-|---|---|---|
-| `game_dir` | `.` | Spielordner (dort liegt `dmcr.exe`) |
-| `base_url` | `http://localhost:11434/v1` | Adresse der Schnittstelle, ohne `/chat/completions` |
-| `model` | `qwen3:14b` | Modellname beim Anbieter |
-| `api_key_env` | `COSSACKS_LLM_API_KEY` | Name der Umgebungsvariable mit dem Token |
-| `api_key_file` | leer | Alternativ: Pfad zu einer Datei mit dem Token |
-| `interval_seconds` | 45 | Abstand zwischen zwei Anfragen |
-| `timeout_seconds` | 90 | Wie lange auf eine Antwort gewartet wird |
-| `temperature` | 0.2 | Niedrig halten, damit die Entscheidungen nicht springen |
-| `max_tokens` | 700 | Obergrenze für die Antwort |
-| `json_mode` | `true` | Fordert reines JSON an (`response_format`) |
-| `extra_body` | `{}` | Zusätzliche Felder für die Anfrage, anbieterspezifisch |
-| `stale_state_seconds` | 20 | Ab diesem Alter gilt der Zustand als veraltet (kein Spiel läuft) |
-
-### Prüfen, ob es läuft
-
-- **Ohne Spiel und ohne Modell:** `python selftest.py` muss zwölf Zeilen mit
-  „ok“ ausgeben.
-- **Ohne Anweisungen zu schreiben:**
-  `python cossacks_llm_bridge.py --config config.json --once --dry-run`
-  fragt bei laufender Partie das Modell einmal und zeigt die Entscheidung.
-- **Im Betrieb:** Das Fenster des Begleitprogramms und `llm_bridge.log` im
-  Spielordner zeigen jede Entscheidung mit Begründung, zum Beispiel:
-
-  ```
-  21:40:12 nation 2: {'military': 3, 'stance': 0, 'target': 1, 'armysize': 2} -- rich, weakest enemy is 0
-  21:40:12 model answered in 6.4 s, 3 new order(s), 3 waiting for the game
-  ```
-
-  In `llm_state.json` steht unter `directives`, was im Spiel tatsächlich gilt.
-
-### Meldungen und ihre Bedeutung
-
-| Meldung | Ursache |
-|---|---|
-| `no state file from the game yet` | Kein Spiel läuft, `game_dir` ist falsch, oder die `dmcr.exe` ist nicht die gepatchte. |
-| `state file is … s old` | Die Partie ist beendet oder das Spiel steht im Menü. |
-| `a mission is running` | Missionen und Kampagnen sind ausgenommen. |
-| `game is paused` | Während der Pause wird nicht gefragt. |
-| `no computer players to advise` | Nur Menschen oder nur Computerspieler auf „Leicht“. |
-| `cannot reach the model server` | Adresse falsch, Ollama läuft nicht, keine Verbindung. |
-| `the model server answered HTTP 401/403` | Token fehlt oder ist ungültig. |
-| `the model server answered HTTP 404` | `base_url` oder Modellname stimmt nicht. |
-| `unusable answer from the model` | Kein lesbares JSON. `max_tokens` erhöhen, Denkmodus abschalten oder ein anderes Modell wählen. |
-
-### Abschalten
-
-Im Spiel unter **Options → AI Adviser (LLM)…** auf `Off` stellen und
-**Apply** drücken. Das beendet auch ein automatisch gestartetes
-Begleitprogramm. Von Hand: Begleitprogramm beenden und `llm_bridge.on` im
-Spielordner löschen. Die zuletzt gesetzten Werte gelten bis zum Ende der
-Partie weiter.
-
 ### Mehrspieler und Spielstände
 
-- Im Mehrspieler sollte nur **ein** Spieler die Anbindung einschalten, am
+- Im Mehrspieler sollte nur **ein** Spieler den Berater einschalten, am
   besten der Host. Seine Anweisungen gelten für alle. Das ist ungetestet.
 - Die Stellschrauben werden nicht im Spielstand gespeichert. Nach dem Laden
-  stehen sie auf 0, bis das Begleitprogramm sie neu setzt.
+  stehen sie auf 0, bis das Modell sie neu setzt.

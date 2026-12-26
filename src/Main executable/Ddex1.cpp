@@ -2793,7 +2793,7 @@ void PostDrawGameProcess()
 	RGAME.TryToFlushNetworkStream( 0 );
 
 	//Optional bridge to an external AI adviser (see AiDirector.cpp).
-	//Does nothing unless llm_bridge.on exists in the game folder.
+	//Does nothing unless the adviser is switched on in the options.
 	AiBridge_Process();
 	if (PlayGameMode == 0 && NPlayers < 2)
 	{

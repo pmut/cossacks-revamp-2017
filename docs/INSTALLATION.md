@@ -20,15 +20,14 @@ einer vorhandenen Installation von *Cossacks: Back to War 1.42*
 | Datei im Patch | Ziel | Aktion |
 |---|---|---|
 | `dmcr.exe` | Spielordner | vorhandene Datei **ersetzen** |
-| `llm_bridge\` | Spielordner | Begleitprogramm für die LLM-Anbindung, siehe [LLM-ANBINDUNG.md](LLM-ANBINDUNG.md) |
 | `docs\` | Spielordner | diese Anleitungen |
 
 Schritt für Schritt:
 
 1. Im Spielordner die vorhandene `dmcr.exe` in `dmcr-original.exe` umbenennen
    (Sicherung).
-2. Das ganze Patch-Archiv in den Spielordner entpacken. Danach liegen dort die
-   neue `dmcr.exe` und die Ordner `llm_bridge\` und `docs\`.
+2. Das Patch-Archiv in den Spielordner entpacken. Danach liegen dort die
+   neue `dmcr.exe` und der Ordner `docs\`.
 3. Spiel wie gewohnt starten.
 
 Alles andere bleibt unverändert: `resources.gsc`, `IChat.dll`,
@@ -39,9 +38,8 @@ Einstellungen.
 
 Die gepatchte `dmcr.exe` löschen und `dmcr-original.exe` wieder in `dmcr.exe`
 umbenennen. Falls die LLM-Anbindung benutzt wurde, zusätzlich im Spielordner
-den Ordner `llm_bridge\` und die Dateien `llm_bridge.cfg`, `llm_bridge.on`,
-`llm_state.json`, `llm_orders.txt` und `llm_bridge.log` löschen.
-`llm_bridge.cfg` enthält einen eventuell eingegebenen API-Key.
+die Dateien `llm_adviser.cfg` und `llm_adviser.log` löschen.
+`llm_adviser.cfg` enthält einen eventuell eingegebenen API-Key.
 
 ## Was sich nach dem Patch ändert
 
@@ -69,9 +67,13 @@ Spiel unter **Options → AI Adviser (LLM)…** eingeschaltet wird.
 
 ## Den Patch selbst bauen
 
+Die Releases dieses Forks baut GitHub Actions automatisch
+(`.github/workflows/build.yml`, Visual Studio 2022 mit Toolset v143). Von Hand:
+
 1. Dieses Repository klonen und den Branch `ai-improvements` auschecken.
-2. `src\Cossacks.sln` in Visual Studio 2015 öffnen (oder in einem neueren
-   Visual Studio mit installiertem Toolset v140 und Windows-SDK 8.1).
+2. `src\Cossacks.sln` in Visual Studio 2015 öffnen, oder in einem neueren
+   Visual Studio und dort beim Bauen das vorhandene Toolset wählen
+   (Projekteigenschaften → Plattformtoolset, Windows-SDK-Version 10.0).
 3. Konfiguration **Release**, Plattform **Win32** bauen. Das Ergebnis liegt
    in `src\Testing\dmcr.exe`.
 4. Patch-Archiv packen (Python 3):
@@ -80,6 +82,6 @@ Spiel unter **Options → AI Adviser (LLM)…** eingeschaltet wird.
    python tools\make_patch_zip.py --version 1.42-ai1
    ```
 
-   Das erzeugt `Cossacks142-AI-Patch-1.42-ai1.zip` mit `dmcr.exe`,
-   `llm_bridge\` und `docs\`. Dieses Archiv ist das, was auf GitHub unter
+   Das erzeugt `Cossacks142-AI-Patch-1.42-ai1.zip` mit `dmcr.exe` und
+   `docs\`. Dieses Archiv ist das, was auf GitHub unter
    „Releases“ hochgeladen wird.

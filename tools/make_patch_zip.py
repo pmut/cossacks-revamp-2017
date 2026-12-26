@@ -4,7 +4,7 @@
     python tools/make_patch_zip.py --version 1.42-ai1
 
 The archive holds only what differs from the original 1.42 release:
-dmcr.exe, the LLM bridge and the documentation. Players unpack the original
+dmcr.exe and the documentation. Players unpack the original
 release and replace dmcr.exe (see docs/INSTALLATION.md).
 """
 
@@ -15,7 +15,6 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-BRIDGE_FILES = ["cossacks_llm_bridge.py", "config.example.json", "selftest.py"]
 DOC_FILES = ["INSTALLATION.md", "LLM-ANBINDUNG.md", "KI-VERBESSERUNGEN.md"]
 
 
@@ -31,7 +30,6 @@ def main():
         sys.exit("dmcr.exe not found at %s - build the Release configuration first" % args.exe)
 
     files = [(args.exe, "dmcr.exe")]
-    files += [(os.path.join(ROOT, "tools", "llm_bridge", n), "llm_bridge/" + n) for n in BRIDGE_FILES]
     files += [(os.path.join(ROOT, "docs", n), "docs/" + n) for n in DOC_FILES]
     missing = [src for src, _ in files if not os.path.isfile(src)]
     if missing:

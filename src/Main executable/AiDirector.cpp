@@ -14,14 +14,14 @@
 //Without any outside help the directives stay on their defaults, where only
 //MILITARY acts by a fixed rule (see AID_MilitaryFactor).
 //
-//The second half of this file is an optional bridge to an external program
-//(tools/llm_bridge) that lets a large language model choose the directives.
+//The second half of this file links the directives to the optional built-in
+//LLM adviser (LlmSettings.cpp), which lets a language model choose them.
 //
 //SYNCHRONIZATION. The directives are part of the simulated game state. They
 //are changed ONLY by game command 97 (CmdAiDirective), which travels through
 //the normal command buffer like every player order, so it is recorded in
-//replays and sent to all players in a network game. The bridge itself only
-//reads game state and files and emits such commands; it never writes to the
+//replays and sent to all players in a network game. The adviser itself only
+//reads game state and emits such commands; it never writes to the
 //simulation directly.
 
 #include "ddini.h"
@@ -47,6 +47,7 @@
 #include "ActiveScenary.h"
 #include "EinfoClass.h"
 #include "AiDirector.h"
+#include "LlmSettings.h"
 
 extern City CITY[8];
 extern int tmtmt;
@@ -350,38 +351,24 @@ bool AID_GetTownCenter( byte NI, int* x, int* y )
 }
 
 //-------------------------------------------------------------------------//
-//           Local part: bridge to an external adviser program             //
+//              Local part: link to the built-in LLM adviser               //
 //-------------------------------------------------------------------------//
-//Not synchronized. Runs only on a machine where the file llm_bridge.on
-//exists in the game folder, and never while a replay is played.
-//
-//  llm_state.json   written by the game every few seconds
-//  llm_orders.txt   written by the adviser:
-//                       session <number from llm_state.json>
-//                       <seq> <nation> <directive> <value>
-//                       ...
-//Every order line is applied once, in ascending <seq> order.
+//Not synchronized. Runs only on a machine where the adviser is switched on
+//(Options -> AI Adviser), and never while a replay is played. Every few
+//seconds the state of all nations is handed to the adviser's background
+//thread (LlmSettings.cpp), and its latest decisions are turned into game
+//commands. The thread itself never touches the game.
 
 void CmdAiDirective( byte NI, byte Param, int Value );
 
-static const char* kBridgeSwitchFile = "llm_bridge.on";
-static const char* kBridgeStateFile = "llm_state.json";
-static const char* kBridgeStateTmpFile = "llm_state.tmp";
-static const char* kBridgeOrdersFile = "llm_orders.txt";
-
 //Real time between two exchanges, in ms
 static const DWORD kBridgePeriod = 3000;
-//Not more orders than this are taken from the file at once
-static const int kBridgeMaxOrders = 16;
 
 static DWORD BridgeLastTime = 0;
 static int BridgeLastTmtmt = -1;
-static DWORD BridgeSession = 0;
-static int BridgeLastSeq = 0;
+static unsigned int BridgeSession = 0;
 
-static const char* AID_Names[AID_COUNT] = { "military", "stance", "target", "armysize" };
-
-static void AiBridge_WriteNation( FILE* F, byte NI, bool First )
+static void AiBridge_CollectNation( byte NI, LlmNation* Out )
 {
 	int Peasants = 0;
 	int Infantry = 0;
@@ -457,114 +444,48 @@ static void AiBridge_WriteNation( FILE* F, byte NI, bool First )
 	int cy = -1;
 	AID_GetTownCenter( NI, &cx, &cy );
 
-	//What this nation's side knows about enemy armies near it
-	int EnemyArmies = 0;
-	int EnemyArmyUnits = 0;
+	//What this nation's side knows about enemy armies near its town
 	int EnemyNearTown = 0;
 	EnemyInfo* EIN = GNFO.EINF[NI];
-	if (EIN)
+	if (EIN && cx >= 0)
 	{
 		ArmyInfo* AINF = EIN->GAINF.AINF;
-		EnemyArmies = EIN->GAINF.NArmy;
-		for (int i = 0; i < EnemyArmies; i++)
+		for (int i = 0; i < EIN->GAINF.NArmy; i++)
 		{
-			EnemyArmyUnits += AINF[i].N;
-			if (cx >= 0)
+			int ax = ( int( AINF[i].MinX ) + int( AINF[i].MaxX ) ) >> 1;
+			int ay = ( int( AINF[i].MinY ) + int( AINF[i].MaxY ) ) >> 1;
+			if (Norma( ax - cx, ay - cy ) < 12)
 			{
-				int ax = ( int( AINF[i].MinX ) + int( AINF[i].MaxX ) ) >> 1;
-				int ay = ( int( AINF[i].MinY ) + int( AINF[i].MaxY ) ) >> 1;
-				if (Norma( ax - cx, ay - cy ) < 12)
-				{
-					EnemyNearTown += AINF[i].N;
-				}
+				EnemyNearTown += AINF[i].N;
 			}
 		}
 	}
 
-	fprintf( F, "%s\n    {\"nation\": %d, \"computer\": %s, \"team_mask\": %d, \"difficulty\": %d,\n",
-		First ? "" : ",", int( NI ), NT->AI_Enabled ? "true" : "false", int( NT->NMask ), int( CITY[NI].Difficulty ) );
-	fprintf( F, "     \"resources\": {\"wood\": %d, \"gold\": %d, \"stone\": %d, \"food\": %d, \"iron\": %d, \"coal\": %d},\n",
-		XRESRC( NI, TreeID ), XRESRC( NI, GoldID ), XRESRC( NI, StoneID ),
-		XRESRC( NI, FoodID ), XRESRC( NI, IronID ), XRESRC( NI, CoalID ) );
-	fprintf( F, "     \"units\": {\"peasants\": %d, \"infantry\": %d, \"cavalry\": %d, \"artillery\": %d, \"ships\": %d},\n",
-		Peasants, Infantry, Cavalry, Artillery, Ships );
-	fprintf( F, "     \"buildings\": {\"total\": %d, \"towers\": %d, \"barracks_and_stables\": %d, \"market\": %s},\n",
-		Buildings, Towers, ArmyProducers, Market ? "true" : "false" );
-	fprintf( F, "     \"town\": {\"x\": %d, \"y\": %d},\n", cx, cy );
-	fprintf( F, "     \"enemy_armies\": {\"count\": %d, \"units\": %d, \"units_near_town\": %d},\n",
-		EnemyArmies, EnemyArmyUnits, EnemyNearTown );
-	fprintf( F, "     \"directives\": {" );
+	memset( Out, 0, sizeof( *Out ) );
+	Out->Nation = NI;
+	Out->Computer = NT->AI_Enabled != 0;
+	Out->TeamMask = NT->NMask;
+	Out->Difficulty = CITY[NI].Difficulty;
+	Out->Res[0] = XRESRC( NI, TreeID );
+	Out->Res[1] = XRESRC( NI, GoldID );
+	Out->Res[2] = XRESRC( NI, StoneID );
+	Out->Res[3] = XRESRC( NI, FoodID );
+	Out->Res[4] = XRESRC( NI, IronID );
+	Out->Res[5] = XRESRC( NI, CoalID );
+	Out->Units[0] = Peasants;
+	Out->Units[1] = Infantry;
+	Out->Units[2] = Cavalry;
+	Out->Units[3] = Artillery;
+	Out->Units[4] = Ships;
+	Out->Buildings = Buildings;
+	Out->Towers = Towers;
+	Out->ArmyProducers = ArmyProducers;
+	Out->Market = Market;
+	Out->EnemyNearTown = EnemyNearTown;
 	for (int i = 0; i < AID_COUNT; i++)
 	{
-		fprintf( F, "%s\"%s\": %d", i ? ", " : "", AID_Names[i], AI_Directive[NI][i] );
+		Out->Directive[i] = AI_Directive[NI][i];
 	}
-	fprintf( F, "}}" );
-}
-
-static void AiBridge_WriteState()
-{
-	FILE* F = fopen( kBridgeStateTmpFile, "w" );
-	if (!F)
-	{
-		return;
-	}
-
-	fprintf( F, "{\n  \"format\": 1,\n  \"session\": %u,\n  \"tick\": %d,\n  \"paused\": %s,\n  \"peace_time_left\": %d,\n  \"mission\": %s,\n  \"last_seq\": %d,\n  \"nations\": [",
-		(unsigned int) BridgeSession, tmtmt, NOPAUSE ? "false" : "true", PeaceTimeLeft,
-		SCENINF.hLib ? "true" : "false", BridgeLastSeq );
-
-	bool First = true;
-	for (int i = 0; i < 7; i++)
-	{
-		if (NtNUnits[i] > 0)
-		{
-			AiBridge_WriteNation( F, i, First );
-			First = false;
-		}
-	}
-	fprintf( F, "\n  ]\n}\n" );
-	fclose( F );
-
-	//Replace the old state in one step, so the adviser never reads half a file
-	MoveFileEx( kBridgeStateTmpFile, kBridgeStateFile, MOVEFILE_REPLACE_EXISTING );
-}
-
-static void AiBridge_ReadOrders()
-{
-	FILE* F = fopen( kBridgeOrdersFile, "r" );
-	if (!F)
-	{
-		return;
-	}
-
-	char Line[128];
-	bool SessionOk = false;
-	int Taken = 0;
-	while (Taken < kBridgeMaxOrders && fgets( Line, sizeof( Line ), F ))
-	{
-		unsigned int Session;
-		int Seq, NI, Param, Value;
-		if (1 == sscanf( Line, "session %u", &Session ))
-		{
-			SessionOk = ( Session == (unsigned int) BridgeSession );
-			continue;
-		}
-		if (!SessionOk)
-		{//Orders for another game
-			continue;
-		}
-		if (4 == sscanf( Line, "%d %d %d %d", &Seq, &NI, &Param, &Value ))
-		{
-			if (Seq > BridgeLastSeq && NI >= 0 && NI < 7 && Param >= 0 && Param < AID_COUNT
-				&& Value >= 0 && Value <= AID_MaxValue[Param] && NATIONS[NI].AI_Enabled)
-			{
-				CmdAiDirective( byte( NI ), byte( Param ), Value );
-				BridgeLastSeq = Seq;
-				Taken++;
-			}
-		}
-	}
-	fclose( F );
 }
 
 //Called once per frame from PostDrawGameProcess(), outside the simulation
@@ -582,19 +503,54 @@ void AiBridge_Process()
 	}
 	BridgeLastTime = Now;
 
-	if (INVALID_FILE_ATTRIBUTES == GetFileAttributes( kBridgeSwitchFile ))
-	{//Bridge is switched off
+	if (!LlmAdvisor_Enabled())
+	{
 		BridgeLastTmtmt = -1;
 		return;
 	}
 
 	if (BridgeLastTmtmt < 0 || tmtmt < BridgeLastTmtmt)
 	{//First call, or the game clock went back: a new game was started or loaded
-		BridgeSession = Now ? Now : 1;
-		BridgeLastSeq = 0;
+		BridgeSession++;
 	}
 	BridgeLastTmtmt = tmtmt;
 
-	AiBridge_ReadOrders();
-	AiBridge_WriteState();
+	//Decisions of the model: only what differs from the directives in effect
+	LlmDecision D[LLM_MAX_NATIONS];
+	int ND = LlmAdvisor_TakeDecisions( BridgeSession, D, LLM_MAX_NATIONS );
+	for (int k = 0; k < ND; k++)
+	{
+		int NI = D[k].Nation;
+		if (NI < 0 || NI >= 7 || !NATIONS[NI].AI_Enabled)
+		{
+			continue;
+		}
+		for (int p = 0; p < AID_COUNT; p++)
+		{
+			int Value = D[k].Value[p];
+			int Current = AI_Directive[NI][p];
+			if (p == AID_ARMYSIZE && Value <= 1 && Current <= 1)
+			{//0 and 1 mean the same
+				continue;
+			}
+			if (Value != Current && Value >= 0 && Value <= AID_MaxValue[p])
+			{
+				CmdAiDirective( byte( NI ), byte( p ), Value );
+			}
+		}
+	}
+
+	//Fresh state for the next question
+	LlmState S;
+	memset( &S, 0, sizeof( S ) );
+	S.PeaceTimeLeft = PeaceTimeLeft;
+	S.Tick = tmtmt;
+	for (int i = 0; i < 7 && S.N < LLM_MAX_NATIONS; i++)
+	{
+		if (NtNUnits[i] > 0)
+		{
+			AiBridge_CollectNation( i, &S.Nations[S.N++] );
+		}
+	}
+	LlmAdvisor_PostState( S, BridgeSession, SCENINF.hLib != NULL, !NOPAUSE );
 }
