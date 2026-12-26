@@ -146,9 +146,53 @@ für die nächsten Minuten geht.
 
 ## Teil 2: Einrichtung
 
-Benötigt wird Python 3. Zusatzpakete sind nicht nötig.
+Benötigt wird Python 3 von [python.org](https://www.python.org/downloads/windows/).
+Zusatzpakete sind nicht nötig. Der Ordner `llm_bridge\` aus dem Patch muss im
+Spielordner liegen.
 
-### Gemeinsame Schritte
+### Im Spiel einrichten (empfohlen)
+
+Im Hauptmenü **Options** öffnen und in der leeren Zeile über „Save Replay“
+auf **AI Adviser (LLM)…** klicken. Die Seite hat diese Felder:
+
+| Feld | Bedeutung |
+|---|---|
+| Adviser | `Off` oder `On`. Nur mit `On` tauscht das Spiel Daten mit dem Begleitprogramm aus. |
+| Provider | Ollama (lokal), Anthropic Claude, Google Gemini, xAI Grok oder eigener Server. Die Auswahl füllt Server-URL und Modell mit Vorschlägen. |
+| Server URL | Adresse der Schnittstelle ohne `/chat/completions`. Für Ollama auf einem anderen Rechner hier dessen Adresse eintragen. |
+| Model | Modellname, wie der Anbieter ihn schreibt. |
+| API Key | Bearer-Token des Anbieters. Wird als `*` angezeigt. **Strg+V fügt ihn aus der Zwischenablage ein.** Für ein lokales Ollama leer lassen. |
+| Ask Every | Abstand zwischen zwei Anfragen an das Modell (20 bis 120 Sekunden). |
+| Auto-start | Kästchen an: Das Spiel startet das Begleitprogramm unsichtbar im Hintergrund und beendet es mit dem Spiel. Das Feld daneben ist der Befehl für Python, Standard `pyw` (der Python-Starter von python.org, ohne Konsolenfenster). Alternativ der volle Pfad, z. B. `C:\Python312\pythonw.exe`. |
+
+**Apply** speichert und startet das Begleitprogramm neu, **Cancel** verwirft
+die Änderungen. Unter den Feldern steht eine Statuszeile mit der letzten
+Meldung des Begleitprogramms, z. B. `Running. 21:40:12 model answered in
+6.4 s, …`. Sie wird jede Sekunde aktualisiert. Die Meldungen sind unten
+erklärt.
+
+Die Modellnamen der Vorschläge sind ein Startpunkt. Die Anbieter benennen
+ihre Modelle regelmäßig um; meldet die Statuszeile `HTTP 404`, den aktuellen
+Namen beim Anbieter nachsehen.
+
+Die Einstellungen landen in `llm_bridge.cfg` im Spielordner, **samt API-Key im
+Klartext**. Die Datei nicht weitergeben. Das Begleitprogramm liest sie bei
+jeder Änderung neu, ein Neustart ist nicht nötig.
+
+Meldungen, die nur die Einstellungsseite zeigt:
+
+| Statuszeile | Ursache |
+|---|---|
+| `Python not found ("pyw")` | Python 3 ist nicht installiert, oder der Befehl stimmt nicht. Vollen Pfad zu `pythonw.exe` eintragen. |
+| `Missing: llm_bridge\cossacks_llm_bridge.py` | Der Ordner `llm_bridge\` wurde nicht in den Spielordner entpackt. |
+| `Bridge ended (code …)` | Das Begleitprogramm hat sich beendet. Der Text dahinter ist seine letzte Meldung. |
+| `Start the bridge yourself.` | Auto-start ist aus. Das Begleitprogramm wie unten beschrieben von Hand starten. |
+
+### Alternativ: Begleitprogramm von Hand starten
+
+Das ist nur nötig, wenn Auto-start aus ist oder das Begleitprogramm auf einem
+anderen Rechner laufen soll. Ist `llm_bridge.cfg` vorhanden, haben deren Werte
+Vorrang vor `config.json`.
 
 1. Im Ordner `llm_bridge` die Datei `config.example.json` nach `config.json`
    kopieren.
@@ -161,8 +205,9 @@ Benötigt wird Python 3. Zusatzpakete sind nicht nötig.
    python cossacks_llm_bridge.py --config config.json
    ```
 
-   Das Programm legt `llm_bridge.on` im Spielordner an und wartet auf eine
-   laufende Partie.
+   Ohne `llm_bridge.cfg` legt das Programm `llm_bridge.on` im Spielordner an
+   und schaltet die Anbindung damit ein. Danach wartet es auf eine laufende
+   Partie.
 5. Spiel starten und eine Zufallskarte mit Computerspielern beginnen, deren
    Stufe nicht „Leicht“ ist.
 
@@ -207,6 +252,8 @@ schnelles Modell reicht für diese Aufgabe.
 
 Der Token wird **lokal** hinterlegt und gehört nicht in `config.json`:
 
+- Im Spiel im Feld **API Key** (siehe oben). Er landet dann in
+  `llm_bridge.cfg` und hat Vorrang vor den beiden folgenden Wegen.
 - Umgebungsvariable (empfohlen), in einer Eingabeaufforderung:
 
   ```
@@ -245,7 +292,7 @@ Zahl der Nationen.
 
 ### Prüfen, ob es läuft
 
-- **Ohne Spiel und ohne Modell:** `python selftest.py` muss acht Zeilen mit
+- **Ohne Spiel und ohne Modell:** `python selftest.py` muss zwölf Zeilen mit
   „ok“ ausgeben.
 - **Ohne Anweisungen zu schreiben:**
   `python cossacks_llm_bridge.py --config config.json --once --dry-run`
@@ -276,8 +323,11 @@ Zahl der Nationen.
 
 ### Abschalten
 
-Begleitprogramm beenden und `llm_bridge.on` im Spielordner löschen. Die
-zuletzt gesetzten Werte gelten bis zum Ende der Partie weiter.
+Im Spiel unter **Options → AI Adviser (LLM)…** auf `Off` stellen und
+**Apply** drücken. Das beendet auch ein automatisch gestartetes
+Begleitprogramm. Von Hand: Begleitprogramm beenden und `llm_bridge.on` im
+Spielordner löschen. Die zuletzt gesetzten Werte gelten bis zum Ende der
+Partie weiter.
 
 ### Mehrspieler und Spielstände
 

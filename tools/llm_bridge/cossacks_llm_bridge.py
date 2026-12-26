@@ -13,7 +13,15 @@ local Ollama, and the hosted APIs of Anthropic, Google and xAI.
 
 Only the Python standard library is used.
 
-    python cossacks_llm_bridge.py --config config.json
+Settings come from three places, later ones win:
+  1. built-in defaults,
+  2. a JSON file given with --config (see config.example.json),
+  3. llm_bridge.cfg in the game folder, written by the game's settings page
+     (Options -> AI Adviser). It is read again whenever it changes, so changes
+     made in the game take effect without restarting this program.
+
+    python cossacks_llm_bridge.py                      (started by the game)
+    python cossacks_llm_bridge.py --config config.json (started by hand)
 """
 
 import argparse
@@ -29,6 +37,7 @@ STATE_FILE = "llm_state.json"
 ORDERS_FILE = "llm_orders.txt"
 SWITCH_FILE = "llm_bridge.on"
 LOG_FILE = "llm_bridge.log"
+GAME_CFG_FILE = "llm_bridge.cfg"
 
 # Directive numbers and ranges; must match AiDirector.h in the game source.
 DIRECTIVES = {"military": (0, 4), "stance": (1, 2), "target": (2, 7), "armysize": (3, 4)}
@@ -99,9 +108,50 @@ def load_config(path):
     return cfg
 
 
+def read_game_cfg(game_dir):
+    """Reads llm_bridge.cfg ("key=value" lines) written by the game.
+    Returns (settings dict, modification time) or (None, None)."""
+    path = os.path.join(game_dir, GAME_CFG_FILE)
+    try:
+        mtime = os.path.getmtime(path)
+        with open(path, "r", encoding="ascii", errors="replace") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return None, None
+    raw = {}
+    for line in lines:
+        if line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        raw[key.strip()] = value.strip()
+    out = {}
+    for key in ("base_url", "model", "api_key"):
+        if key in raw:
+            out[key] = raw[key]
+    for key in ("interval_seconds", "enabled"):
+        try:
+            out[key] = int(raw[key])
+        except (KeyError, ValueError):
+            pass
+    return out, mtime
+
+
+def apply_game_cfg(cfg, base_cfg, game_cfg):
+    """Settings from the game override the defaults and the --config file."""
+    cfg.clear()
+    cfg.update(base_cfg)
+    if game_cfg:
+        for key in ("base_url", "model", "interval_seconds", "enabled"):
+            if key in game_cfg and game_cfg[key] != "":
+                cfg[key] = game_cfg[key]
+        cfg["game_api_key"] = game_cfg.get("api_key", "")
+
+
 def read_token(cfg):
-    """The token comes from the environment or from a local file, never from
-    the repository and never from the command line."""
+    """The token comes from the game's settings page, the environment or a
+    local file, never from the repository and never from the command line."""
+    if cfg.get("game_api_key"):
+        return cfg["game_api_key"]
     token = os.environ.get(cfg["api_key_env"], "").strip()
     if not token and cfg.get("api_key_file"):
         with open(cfg["api_key_file"], "r", encoding="utf-8") as f:
@@ -320,14 +370,19 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="do not write orders")
     args = ap.parse_args()
 
-    cfg = load_config(args.config)
-    game_dir = cfg["game_dir"]
+    base_cfg = load_config(args.config)
+    game_dir = base_cfg["game_dir"]
     if not os.path.isdir(game_dir):
         sys.exit("game_dir does not exist: %s" % game_dir)
+
+    cfg = {}
+    game_cfg, game_cfg_mtime = read_game_cfg(game_dir)
+    apply_game_cfg(cfg, base_cfg, game_cfg)
     token = read_token(cfg)
 
     switch = os.path.join(game_dir, SWITCH_FILE)
-    if not os.path.exists(switch):
+    if game_cfg is None and not os.path.exists(switch):
+        # Without settings from the game, starting the bridge switches it on
         open(switch, "w").close()
         log(game_dir, "created %s (delete it to switch the bridge off in the game)" % SWITCH_FILE)
     log(game_dir, "bridge started: %s, model %s, token %s" % (
@@ -336,6 +391,22 @@ def main():
     writer = OrderWriter(game_dir)
     last_message = None
     while True:
+        new_cfg, new_mtime = read_game_cfg(game_dir)
+        if new_mtime != game_cfg_mtime:
+            game_cfg, game_cfg_mtime = new_cfg, new_mtime
+            apply_game_cfg(cfg, base_cfg, game_cfg)
+            token = read_token(cfg)
+            log(game_dir, "settings from the game: %s, model %s, token %s" % (
+                cfg["base_url"], cfg["model"], "set" if token else "not set"))
+        if cfg.get("enabled", 1) == 0:
+            message = "the adviser is switched off in the game"
+            if message != last_message:
+                log(game_dir, message)
+                last_message = message
+            if args.once:
+                break
+            time.sleep(5)
+            continue
         try:
             message = run_once(cfg, token, writer, args.dry_run)
         except urllib.error.HTTPError as e:
@@ -349,7 +420,8 @@ def main():
             last_message = message
         if args.once:
             break
-        waiting = message.startswith(("no state", "state file", "game is paused", "a mission"))
+        waiting = message.startswith(("no state", "state file", "game is paused", "a mission",
+                                      "no computer players"))
         time.sleep(5 if waiting else cfg["interval_seconds"])
 
 

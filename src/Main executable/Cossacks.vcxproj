@@ -172,6 +172,7 @@
     <ClCompile Include="Dialogs.cpp" />
     <ClCompile Include="DrawForms.cpp" />
     <ClCompile Include="AiDirector.cpp" />
+    <ClCompile Include="LlmSettings.cpp" />
     <ClCompile Include="Economy.cpp" />
     <ClCompile Include="EinfoClass.cpp" />
     <ClCompile Include="ExConst.cpp" />
@@ -301,6 +302,7 @@
     <ClInclude Include="Mapsprites.h" />
     <ClInclude Include="Masks.h" />
     <ClInclude Include="AiDirector.h" />
+    <ClInclude Include="LlmSettings.h" />
     <ClInclude Include="Megapolis.h" />
     <ClInclude Include="Menu.h" />
     <ClInclude Include="Mgraph.h" />

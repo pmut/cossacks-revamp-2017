@@ -20,14 +20,15 @@ einer vorhandenen Installation von *Cossacks: Back to War 1.42*
 | Datei im Patch | Ziel | Aktion |
 |---|---|---|
 | `dmcr.exe` | Spielordner | vorhandene Datei **ersetzen** |
-| `llm_bridge\` | beliebiger Ort | nur für die LLM-Anbindung nötig, siehe [LLM-ANBINDUNG.md](LLM-ANBINDUNG.md) |
-| `docs\` | beliebiger Ort | diese Anleitungen |
+| `llm_bridge\` | Spielordner | Begleitprogramm für die LLM-Anbindung, siehe [LLM-ANBINDUNG.md](LLM-ANBINDUNG.md) |
+| `docs\` | Spielordner | diese Anleitungen |
 
 Schritt für Schritt:
 
 1. Im Spielordner die vorhandene `dmcr.exe` in `dmcr-original.exe` umbenennen
    (Sicherung).
-2. Die `dmcr.exe` aus dem Patch in den Spielordner kopieren.
+2. Das ganze Patch-Archiv in den Spielordner entpacken. Danach liegen dort die
+   neue `dmcr.exe` und die Ordner `llm_bridge\` und `docs\`.
 3. Spiel wie gewohnt starten.
 
 Alles andere bleibt unverändert: `resources.gsc`, `IChat.dll`,
@@ -38,8 +39,9 @@ Einstellungen.
 
 Die gepatchte `dmcr.exe` löschen und `dmcr-original.exe` wieder in `dmcr.exe`
 umbenennen. Falls die LLM-Anbindung benutzt wurde, zusätzlich im Spielordner
-die Dateien `llm_bridge.on`, `llm_state.json`, `llm_orders.txt` und
-`llm_bridge.log` löschen.
+den Ordner `llm_bridge\` und die Dateien `llm_bridge.cfg`, `llm_bridge.on`,
+`llm_state.json`, `llm_orders.txt` und `llm_bridge.log` löschen.
+`llm_bridge.cfg` enthält einen eventuell eingegebenen API-Key.
 
 ## Was sich nach dem Patch ändert
 
@@ -53,8 +55,8 @@ Computerspieler auf „Leicht“ bekommen nur die Fehlerkorrekturen und das Teil
 mit Verbündeten. Missionen und Kampagnen bekommen nur die Fehlerkorrekturen.
 Einzelheiten: [KI-VERBESSERUNGEN.md](KI-VERBESSERUNGEN.md).
 
-Die LLM-Anbindung ist zusätzlich und freiwillig. Solange im Spielordner keine
-Datei `llm_bridge.on` liegt, ist sie aus.
+Die LLM-Anbindung ist zusätzlich und freiwillig. Sie ist aus, bis sie im
+Spiel unter **Options → AI Adviser (LLM)…** eingeschaltet wird.
 
 ## Wichtig
 

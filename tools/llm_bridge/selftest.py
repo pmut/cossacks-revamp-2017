@@ -106,6 +106,29 @@ def main():
         checks.append(("taken orders are dropped, the open one stays, nothing is repeated",
                        lines2 == ["session 4711", "5 3 0 2", ""]))
 
+        # Settings written by the game's settings page override the defaults
+        with open(os.path.join(game_dir, bridge.GAME_CFG_FILE), "w") as f:
+            f.write("# Written by the game\nenabled=1\nprovider=4\n"
+                    "base_url=http://127.0.0.1:%d/game/v1\nmodel=model-from-game\n"
+                    "api_key=  key-from-game \ninterval_seconds=30\nautostart=1\npython=pyw\n"
+                    % server.server_port)
+        game_cfg, _mtime = bridge.read_game_cfg(game_dir)
+        cfg2 = {}
+        base = dict(bridge.DEFAULTS, game_dir=game_dir)
+        bridge.apply_game_cfg(cfg2, base, game_cfg)
+        token2 = bridge.read_token(cfg2)
+        state["last_seq"] = 5
+        state["nations"][2]["directives"] = {"military": 2, "stance": 0, "target": 0, "armysize": 0}
+        with open(os.path.join(game_dir, bridge.STATE_FILE), "w") as f:
+            json.dump(state, f)
+        print(bridge.run_once(cfg2, token2, bridge.OrderWriter(game_dir)))
+        checks += [
+            ("game settings: address", seen["path"] == "/game/v1/chat/completions"),
+            ("game settings: model", seen["body"]["model"] == "model-from-game"),
+            ("game settings: token, trimmed", seen["auth"] == "Bearer key-from-game"),
+            ("game settings: interval", cfg2["interval_seconds"] == 30 and cfg2["enabled"] == 1),
+        ]
+
     failed = [name for name, ok in checks if not ok]
     for name, ok in checks:
         print(("ok    " if ok else "FAIL  ") + name)

@@ -2444,10 +2444,60 @@ bool InputBox_OnClick( SimpleDialog* SD )
 	return true;
 };
 extern int NKeys;
+//Inserts the text of the clipboard at the cursor (Ctrl+V). Only the first
+//line is taken, and only characters the game fonts can show.
+static void InputBox_Paste( InputBox* IB )
+{
+	if (!IsClipboardFormatAvailable( CF_TEXT ) || !OpenClipboard( NULL ))
+	{
+		return;
+	}
+	HANDLE H = GetClipboardData( CF_TEXT );
+	const char* Clip = H ? (const char*) GlobalLock( H ) : nullptr;
+	if (Clip)
+	{
+		char Ins[1024];
+		size_t n = 0;
+		size_t Used = strlen( IB->Str ) + 1;
+		size_t Room = size_t( IB->StrMaxLen ) > Used ? size_t( IB->StrMaxLen ) - Used : 0;
+		for (const char* c = Clip; *c && *c != '\r' && *c != '\n' && n < sizeof( Ins ) - 1 && n < Room; c++)
+		{
+			if (*c >= 32 && *c < 127)
+			{
+				Ins[n++] = *c;
+			}
+		}
+		Ins[n] = 0;
+		GlobalUnlock( H );
+		if (n)
+		{
+			char ccc[2048];
+			strcpy( ccc, IB->Str );
+			ccc[IB->CursPos] = 0;
+			strcat( ccc, Ins );
+			strcat( ccc, IB->Str + IB->CursPos );
+			strcpy( IB->Str, ccc );
+			IB->CursPos += n;
+		}
+	}
+	CloseClipboard();
+}
+
 bool InputBox_OnKeyDown( SimpleDialog* SD )
 {
 	SD->NeedToDraw = true;
 	InputBox* IB = (InputBox*) SD;
+	if (LastKey == 'V' && ( GetKeyState( VK_CONTROL ) & 0x8000 ))
+	{
+		if (IB->CursPos > strlen( IB->Str ))
+		{
+			IB->CursPos = strlen( IB->Str );
+		}
+		InputBox_Paste( IB );
+		KeyPressed = 0;
+		LastKey = 0;
+		return true;
+	}
 	if (LastKey == VK_LEFT)
 	{
 		if (IB->CursPos > 0)IB->CursPos--;

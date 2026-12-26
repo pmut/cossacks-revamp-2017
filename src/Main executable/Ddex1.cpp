@@ -2785,6 +2785,8 @@ extern int PeaceTimeStage;
 extern int PeaceTimeLeft;
 
 void AiBridge_Process();
+void LlmSettings_Startup();
+void LlmSettings_Shutdown();
 
 void PostDrawGameProcess()
 {
@@ -3370,6 +3372,9 @@ int PASCAL WinMain(
 		Gclose( rec_settings_file );
 	}
 
+	//LLM adviser settings (llm_bridge.cfg); starts the bridge program if wanted
+	LlmSettings_Startup();
+
 	//Look if loaded values match possible screen resolutions
 	bool ExMode = 0;
 	for (int i = 0; i < NModes; i++)
@@ -3568,6 +3573,7 @@ int PASCAL WinMain(
 				Gclose( rec_settings_file );
 			}
 
+			LlmSettings_Shutdown();
 			FilesExit();
 			StopPlayCD();
 			PostMessage( hwnd, WM_CLOSE, 0, 0 );

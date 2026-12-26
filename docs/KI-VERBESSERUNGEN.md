@@ -87,6 +87,10 @@ Spiel ◀──liest──── llm_orders.txt ◀── Begleitprogramm ◀─
   ohne Anbindung. Jeder Wert wird im Begleitprogramm und noch einmal im Spiel
   auf den erlaubten Bereich begrenzt.
 - Menschliche Spieler werden nie gesteuert.
+- Eingerichtet wird alles im Spiel unter **Options → AI Adviser (LLM)…**:
+  Anbieter, Adresse, Modell, API-Key (Strg+V fügt ein) und Abfrageintervall.
+  Das Spiel startet das Begleitprogramm auf Wunsch selbst und beendet es mit
+  dem Spiel. Python 3 muss installiert sein.
 
 ## Installieren und einrichten
 

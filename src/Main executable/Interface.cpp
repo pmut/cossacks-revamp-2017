@@ -48,6 +48,7 @@
 #include "bmptool.h"
 
 #include "PlayerInfo.h"
+#include "LlmSettings.h"
 extern PlayerInfo PINFO[8];
 
 UdpHolePuncher udp_hole_puncher;
@@ -6120,6 +6121,256 @@ extern int screen_width;
 extern int screen_height;
 extern double screen_ratio;
 
+//Settings page of the LLM adviser, opened from the options menu.
+//The background is built at run time from Background_options.bmp: captions
+//and labels are painted over with empty panel texture, and the fields are
+//rearranged by copying frames that exist in the picture. The labels are then
+//drawn with the game fonts. So the patch needs no picture file of its own.
+
+//Copies a rectangle of Src into Dst (both 8-bit pictures of the same size)
+static void AiAdviser_Blit( byte* Dst, const byte* Src, int Lx, int Ly,
+	int sx0, int sy0, int sx1, int sy1, int dx, int dy )
+{
+	for (int y = sy0; y < sy1; y++)
+	{
+		int ty = dy + y - sy0;
+		if (y < 0 || y >= Ly || ty < 0 || ty >= Ly)
+		{
+			continue;
+		}
+		int w = sx1 - sx0;
+		if (sx0 < 0 || sx1 > Lx || dx < 0 || dx + w > Lx)
+		{
+			continue;
+		}
+		memcpy( Dst + ty * Lx + dx, Src + y * Lx + sx0, w );
+	}
+}
+
+static void AiAdviser_BuildBackground( SQPicture* Pic )
+{
+	if (!Pic->PicPtr || Pic->GetLx() != 1024 || Pic->GetLy() != 768)
+	{//Unknown picture: leave it as it is
+		return;
+	}
+	const int Lx = 1024;
+	const int Ly = 768;
+	byte* Img = ( (byte*) Pic->PicPtr ) + 4;
+	byte* Src = (byte*) malloc( Lx * Ly );
+	if (!Src)
+	{
+		return;
+	}
+	memcpy( Src, Img, Lx * Ly );
+
+	//Empty strip between "Scrolling Speed" and "Save Replay": source of blank texture
+	const int GapY0 = 470;
+	const int GapY1 = 490;
+	struct R { int x0, y0, x1, y1; };
+
+	//Captions of the three header bars: copy an empty part of the same bar
+	const int Headers[3][2] = { { 170, 196 }, { 249, 272 }, { 378, 402 } };
+	for (int i = 0; i < 3; i++)
+	{
+		AiAdviser_Blit( Img, Src, Lx, Ly, 300, Headers[i][0], 470, Headers[i][1], 92, Headers[i][0] );
+	}
+
+	//Labels and the fields that change their kind
+	const R Clear[] = {
+		{ 92, 204, 238, 242 }, { 92, 282, 238, 368 }, { 92, 410, 238, 469 }, { 92, 491, 238, 523 },
+		{ 238, 313, 510, 367 }, //"Music Volume", "Sound Volume" -> input fields
+		{ 238, 412, 510, 469 }  //"Game Mode", "Scrolling Speed" -> input field, combo box
+	};
+	for (int i = 0; i < int( sizeof( Clear ) / sizeof( Clear[0] ) ); i++)
+	{
+		for (int y = Clear[i].y0; y < Clear[i].y1; y += GapY1 - GapY0)
+		{
+			int n = Clear[i].y1 - y < GapY1 - GapY0 ? Clear[i].y1 - y : GapY1 - GapY0;
+			AiAdviser_Blit( Img, Src, Lx, Ly, Clear[i].x0, GapY0, Clear[i].x1, GapY0 + n, Clear[i].x0, y );
+		}
+	}
+
+	//Input frame of the replay file name (frame top at y 496)
+	AiAdviser_Blit( Img, Src, Lx, Ly, 268, 494, 508, 520, 268, 312 );
+	AiAdviser_Blit( Img, Src, Lx, Ly, 268, 494, 508, 520, 268, 338 );
+	AiAdviser_Blit( Img, Src, Lx, Ly, 268, 494, 508, 520, 268, 416 );
+	//Combo box frame of "Music Type" (frame top at y 288)
+	AiAdviser_Blit( Img, Src, Lx, Ly, 238, 286, 508, 312, 238, 442 );
+
+	free( Src );
+}
+
+static void AiAdviser_SetHint( SimpleDialog* SD, const char* Text )
+{
+	SD->Hint = (char*) Text;
+	SD->AllocHint = false; //static text, must not be freed
+}
+
+static void AiAdviser_FitText( char* Text, RLCFont* Font, int MaxWidth )
+{
+	if (GetRLCStrWidth( Text, Font ) <= MaxWidth)
+	{
+		return;
+	}
+	size_t L = strlen( Text );
+	while (L > 3)
+	{
+		L--;
+		strcpy( Text + L, "..." );
+		if (GetRLCStrWidth( Text, Font ) <= MaxWidth)
+		{
+			return;
+		}
+	}
+}
+
+static void ProcessAiAdviserOptions()
+{
+	LocalGP BTNS( "Interface\\Options" );
+
+	LocalGP HFONT( "rom10" );
+	RLCFont hfnt( HFONT.GPID );
+	hfnt.SetWhiteColor();
+
+	SQPicture MnPanel( "Interface\\Background_options.bmp" );
+	AiAdviser_BuildBackground( &MnPanel );
+
+	DialogsSystem MMenu( menu_x_off, menu_y_off );
+	MMenu.HintFont = &hfnt;
+	MMenu.HintY = menu_hint_y;
+	MMenu.HintX = menu_hint_x;
+
+	//Work on a copy; LLMSET changes only on Apply
+	LlmSettings S = LLMSET;
+
+	MMenu.addPicture( nullptr, 0, 0, &MnPanel, &MnPanel, &MnPanel );
+
+	GP_Button* OkBtn = MMenu.addGP_Button( nullptr, 113, 534 + 10 + 13, BTNS.GPID, 8, 9 );
+	OkBtn->UserParam = mcmOk;
+	OkBtn->OnUserClick = &MMItemChoose;
+
+	GP_Button* ExitBtn = MMenu.addGP_Button( nullptr, 333, 534 + 10 + 13, BTNS.GPID, 10, 11 );
+	ExitBtn->UserParam = mcmExit;
+	ExitBtn->OnUserClick = &MMItemChoose;
+
+	//Captions of the header bars and labels of the rows
+	MMenu.addTextButton( nullptr, 103, 175, "AI Adviser (LLM)", &SmallWhiteFont, &SmallWhiteFont, &SmallWhiteFont, 0 );
+	MMenu.addTextButton( nullptr, 103, 253, "Model Server", &SmallWhiteFont, &SmallWhiteFont, &SmallWhiteFont, 0 );
+	MMenu.addTextButton( nullptr, 103, 382, "Access and Timing", &SmallWhiteFont, &SmallWhiteFont, &SmallWhiteFont, 0 );
+	MMenu.addTextButton( nullptr, 104, 214, "Adviser", &WhiteFont, &WhiteFont, &WhiteFont, 0 );
+	MMenu.addTextButton( nullptr, 104, 291, "Provider", &WhiteFont, &WhiteFont, &WhiteFont, 0 );
+	MMenu.addTextButton( nullptr, 104, 317, "Server URL", &WhiteFont, &WhiteFont, &WhiteFont, 0 );
+	MMenu.addTextButton( nullptr, 104, 343, "Model", &WhiteFont, &WhiteFont, &WhiteFont, 0 );
+	MMenu.addTextButton( nullptr, 104, 421, "API Key", &WhiteFont, &WhiteFont, &WhiteFont, 0 );
+	MMenu.addTextButton( nullptr, 104, 447, "Ask Every", &WhiteFont, &WhiteFont, &WhiteFont, 0 );
+	MMenu.addTextButton( nullptr, 104, 499, "Auto-start", &WhiteFont, &WhiteFont, &WhiteFont, 0 );
+
+	//Status line in the empty row; the text button gets a long buffer that is
+	//overwritten every second
+	char StatusInit[161];
+	memset( StatusInit, ' ', 160 );
+	StatusInit[160] = 0;
+	TextButton* Status = MMenu.addTextButton( nullptr, 104, 474, StatusInit,
+		&SmallYellowFont, &SmallYellowFont, &SmallYellowFont, 0 );
+	Status->Message[0] = 0;
+
+	//Input fields: frame sprite + input box, as for the replay file name
+	MMenu.addGP_Button( nullptr, 270, 314, BTNS.GPID, 24, 23 );
+	InputBox* IBUrl = MMenu.addInputBox( nullptr, 275, 314, S.BaseUrl, sizeof( S.BaseUrl ), 228, 22, &YellowFont, &WhiteFont );
+	MMenu.addGP_Button( nullptr, 270, 340, BTNS.GPID, 24, 23 );
+	InputBox* IBModel = MMenu.addInputBox( nullptr, 275, 340, S.Model, sizeof( S.Model ), 228, 22, &YellowFont, &WhiteFont );
+	MMenu.addGP_Button( nullptr, 270, 418, BTNS.GPID, 24, 23 );
+	InputBox* IBKey = MMenu.addInputBox( nullptr, 275, 418, S.ApiKey, sizeof( S.ApiKey ), 228, 22, &YellowFont, &WhiteFont );
+	IBKey->Anonim = 1;
+	MMenu.addGP_Button( nullptr, 270, 496, BTNS.GPID, 24, 23 );
+	InputBox* IBPython = MMenu.addInputBox( nullptr, 275, 496, S.Python, sizeof( S.Python ), 228, 22, &YellowFont, &WhiteFont );
+	AiAdviser_SetHint( IBUrl, "Address of the model server (OpenAI-compatible API, without /chat/completions)" );
+	AiAdviser_SetHint( IBModel, "Model name as the provider spells it" );
+	AiAdviser_SetHint( IBKey, "Bearer token of the provider. Ctrl+V pastes. Leave empty for a local Ollama" );
+	AiAdviser_SetHint( IBPython, "Command that runs Python 3, e.g. pyw or C:\\Python312\\pythonw.exe" );
+
+	//Auto-start check box
+	GP_Button* AUTO = MMenu.addGP_Button( nullptr, 240, 496, BTNS.GPID, 20, 19 );
+	AUTO->OnUserClick = &MMItemChoose;
+	AUTO->UserParam = 77;
+	AiAdviser_SetHint( AUTO, "Start the bridge program with the game and stop it on exit" );
+
+	//Combo boxes are added last, so their open lists are drawn on top
+	ComboBox* CInterval = MMenu.addGP_ComboBox( nullptr, 240, 444, BTNS.GPID, 0, 9, 0, &WhiteFont, &YellowFont, nullptr );
+	for (int i = 0; i < LLM_NINTERVALS; i++)
+	{
+		char cc[32];
+		sprintf( cc, "%d seconds", LLM_IntervalSeconds[i] );
+		CInterval->AddLine( cc );
+	}
+	CInterval->CurLine = S.Interval;
+
+	ComboBox* CProvider = MMenu.addGP_ComboBox( nullptr, 240, 288, BTNS.GPID, 0, 9, 0, &WhiteFont, &YellowFont, nullptr );
+	for (int i = 0; i < LLM_NPROVIDERS; i++)
+	{
+		CProvider->AddLine( (char*) LLM_ProviderName[i] );
+	}
+	CProvider->CurLine = S.Provider;
+
+	ComboBox* COn = MMenu.addGP_ComboBox( nullptr, 240, 211, BTNS.GPID, 0, 9, 0, &WhiteFont, &YellowFont, nullptr );
+	COn->AddLine( "Off" );
+	COn->AddLine( "On: the model advises the computer players" );
+	COn->CurLine = S.Enabled ? 1 : 0;
+
+	int PrevProvider = CProvider->CurLine;
+	DWORD LastStatus = 0;
+	int pp = 1;
+	ItemChoose = -1;
+	KeyPressed = 0;
+	do
+	{
+		AUTO->ActiveFrame = S.AutoStart ? 22 : 20;
+		AUTO->PassiveFrame = S.AutoStart ? 21 : 19;
+
+		ProcessMessages();
+		StdKeys();
+		MMenu.MarkToDraw();
+		MMenu.ProcessDialogs();
+		MMenu.RefreshView();
+
+		if (ItemChoose == 77)
+		{
+			S.AutoStart = !S.AutoStart;
+			ItemChoose = -1;
+		}
+		if (CProvider->CurLine != PrevProvider)
+		{//A new provider fills in its address and a default model
+			PrevProvider = CProvider->CurLine;
+			LlmSettings_ApplyPreset( &S, PrevProvider );
+			IBUrl->CursPos = strlen( S.BaseUrl );
+			IBModel->CursPos = strlen( S.Model );
+			IBUrl->totdx = 0;
+			IBModel->totdx = 0;
+		}
+		if (GetTickCount() - LastStatus > 1000)
+		{
+			LastStatus = GetTickCount();
+			LlmBridge_StatusText( Status->Message, 161 );
+			AiAdviser_FitText( Status->Message, &SmallYellowFont, 400 );
+		}
+		if (pp)
+		{
+			SlowLoadPalette( "2\\agew_1.pal" );
+			pp = 0;
+		}
+	} while (ItemChoose == -1 || ItemChoose == 77);
+
+	if (ItemChoose == mcmOk)
+	{
+		S.Enabled = COn->CurLine;
+		S.Provider = CProvider->CurLine;
+		S.Interval = CInterval->CurLine;
+		LlmSettings_Apply( &S );
+	}
+	SlowUnLoadPalette( "2\\agew_1.pal" );
+	ItemChoose = -1;
+}
+
 bool ProcessMenuOptions()
 {
 	LocalGP BTNS( "Interface\\Options" );
@@ -6171,6 +6422,13 @@ bool ProcessMenuOptions()
 
 	//scroll speed (#3)
 	VScrollBar* SSP = MMenu.addGP_ScrollBarL( nullptr, X0, 450 + DY + 10 - 13, 8, ScrollSpeed - 2, BTNS.GPID, 12, LX, 12, 0, 0 );
+
+	//Entry to the LLM adviser settings, in the empty row above "Save Replay"
+	TextButton* AIADV = MMenu.addTextButton( nullptr, 104, 473, "AI Adviser (LLM)...",
+		&YellowFont, &WhiteFont, &WhiteFont, 0 );
+	AIADV->OnUserClick = &MMItemChoose;
+	AIADV->UserParam = 78;
+	AiAdviser_SetHint( AIADV, "Let a language model (local Ollama or an online API) advise the computer players" );
 
 	//Recording checkbox
 	GP_Button* REC = MMenu.addGP_Button( nullptr, 240, 496, BTNS.GPID, 20, 19 );
@@ -6260,6 +6518,14 @@ bool ProcessMenuOptions()
 		{
 			RECSTATE = !RECSTATE;
 			ItemChoose = -1;
+		}
+		if ( ItemChoose == 78 )
+		{//Own page; fade back in afterwards
+			SlowUnLoadPalette( "2\\agew_1.pal" );
+			ProcessAiAdviserOptions();
+			ItemChoose = -1;
+			KeyPressed = 0;
+			pp = 1;
 		}
 		if ( pp )
 		{
