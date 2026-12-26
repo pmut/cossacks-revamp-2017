@@ -29,6 +29,7 @@
 #include "ActiveScenary.h"
 #include "Graphs.h"
 #include "EinfoClass.h"
+#include "AiDirector.h"
 #include "VirtScreen.h"
 
 #include "PlayerInfo.h"
@@ -3114,6 +3115,9 @@ void SFLB_PreLoadGame( SaveBuf* SB, bool LoadNation )
 
 	GNFO.Clear();
 	GNFO.Setup();
+
+	//AI director directives are not stored in saved games
+	AID_ResetAll();
 
 	GTOP[0].LinksDist = LinksDist;
 	GTOP[0].MotionLinks = MotionLinks;

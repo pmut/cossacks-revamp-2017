@@ -1,0 +1,31 @@
+//AI director: per-nation directives for computer players and the optional
+//bridge to an external adviser. See AiDirector.cpp and docs/.
+
+#ifndef AI_DIRECTOR_H
+#define AI_DIRECTOR_H
+
+//Directive indices. The numbers are part of the llm_orders.txt format and of
+//game command 97, do not reorder.
+#define AID_MILITARY 0 //0=automatic, 1=as scripted, 2..4=pushed x2..x4
+#define AID_STANCE   1 //0=as scripted, 1=defend the town, 2=attack
+#define AID_TARGET   2 //0=nearest enemy, 1..7=prefer nation (value-1)
+#define AID_ARMYSIZE 3 //0,1=normal, 2..4=armies gather x2..x4 units before marching
+#define AID_COUNT    4
+
+extern int AI_Directive[8][AID_COUNT];
+
+void AID_Reset( byte NI );
+void AID_ResetAll();
+void DoCmdAiDirective( byte NI, byte Param, int Value );
+
+int AID_MilitaryFactor( byte NI );
+void AID_AdjustUnitWish( Nation* NT, word NIndex, int* Max, int* CostPercent, int* Probability );
+void AID_AdjustUpgradeWish( Nation* NT, int* CostPercent, int* Probability );
+bool AID_DefenceStage( byte NI, bool ScriptValue );
+int AID_ArmySizeFactor( byte NI );
+int AID_PreferredEnemy( byte NI );
+bool AID_GetTownCenter( byte NI, int* x, int* y );
+
+void AiBridge_Process();
+
+#endif

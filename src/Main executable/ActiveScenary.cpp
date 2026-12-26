@@ -4766,6 +4766,8 @@ extern "C" __declspec( dllexport ) int GetAINation()
 
 extern byte CannonState;
 
+#include "AiDirector.h"
+
 extern "C" __declspec( dllexport ) bool TryUnit( GAMEOBJ* UnitType, int Max, byte CostPercent, byte Probability )
 {
 	if ( AiIsRunNow )
@@ -4796,13 +4798,22 @@ extern "C" __declspec( dllexport ) bool TryUnit( GAMEOBJ* UnitType, int Max, byt
 		}
 
 		GO->Branch = 0xFF;
-		if ( Max > CCIT->UnitAmount[UID] )
+
+		//AI director: push army units and barracks harder when the nation
+		//is rich or was told so. Leaves the values alone by default.
+		int WishMax = Max;
+		int WishCost = CostPercent;
+		int WishProb = Probability;
+		AID_AdjustUnitWish( CNAT, UID, &WishMax, &WishCost, &WishProb );
+
+		if ( WishMax > CCIT->UnitAmount[UID] )
 		{
 			word prid = CCIT->PRPIndex[UID];
 			if ( prid != 0xFFFF )
 			{
 				ProposedProject* PRP = &CCIT->Prop[prid];
-				if ( rando() < PERCONV[Probability] && CostPercent >= PRP->Percent )
+				//rando() is called exactly once, as before
+				if ( rando() < PERCONV[WishProb] && WishCost >= PRP->Percent )
 				{
 					if ( CCIT->PresentProject )
 					{
@@ -4861,6 +4872,8 @@ extern "C" __declspec( dllexport ) bool TryUpgrade( GAMEOBJ* Upgrade, int CostPe
 		if ( prid != 0xFFFF )
 		{
 			ProposedProject* PRP = &CCIT->Prop[prid];
+			//AI director: a rich nation researches more eagerly
+			AID_AdjustUpgradeWish( CNAT, &CostPercent, &Probability );
 			if ( rando() < PERCONV[Probability] && CostPercent >= PRP->Percent )
 			{
 				CCIT->BestProj[CCIT->NBestProjects] = prid;
@@ -5550,7 +5563,8 @@ extern "C" __declspec( dllexport ) void SetDefenseState( byte State )
 {
 	if ( AiIsRunNow )
 	{
-		CCIT->DefenceStage = 0 != State;
+		//AI director may overrule the script (stance directive)
+		CCIT->DefenceStage = AID_DefenceStage( CCIT->NI, 0 != State );
 	}
 }
 //-----------------------------------------------------------------------//

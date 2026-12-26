@@ -800,6 +800,18 @@ void CmdTorg( byte NI, byte SellRes, byte BuyRes, int SellAmount )
 	EBPos += 8;
 }
 
+//AI director: sets one directive of a computer player (see AiDirector.cpp).
+//Travels through the command buffer so that replays and all network
+//players see the same value at the same game step.
+void CmdAiDirective( byte NI, byte Param, int Value )
+{
+	ExBuf[EBPos] = 97;
+	ExBuf[EBPos + 1] = NI;
+	ExBuf[EBPos + 2] = Param;
+	*(int*) ( &ExBuf[EBPos + 3] ) = Value;
+	EBPos += 7;
+}
+
 void CmdFieldBar( byte NI, word n )
 {
 	ExBuf[EBPos] = 61;
@@ -4698,6 +4710,8 @@ void GroupSelectedFormations( byte NI );
 void UnGroupSelectedUnits( byte NI );
 extern int HISPEED;
 
+void DoCmdAiDirective( byte NI, byte Param, int Value );
+
 //Process orders from execution buffer
 void ExecuteBuffer()
 {
@@ -5185,6 +5199,11 @@ void ExecuteBuffer()
 		case 96:
 			DoCmdAddMoney( ExBuf[pos], *( (int*) ( ExBuf + pos + 1 ) ) );
 			pos += 5;
+			break;
+
+		case 97://AI director directive
+			DoCmdAiDirective( ExBuf[pos], ExBuf[pos + 1], *( (int*) ( ExBuf + pos + 2 ) ) );
+			pos += 6;
 			break;
 
 		case 200:

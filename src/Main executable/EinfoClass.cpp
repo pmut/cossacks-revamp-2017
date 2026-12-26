@@ -27,6 +27,7 @@
 #include "Sort.h"
 #include "ConstStr.h"
 #include "EinfoClass.h"
+#include "AiDirector.h"
 extern int PeaceTimeLeft;
 extern int SafeMLx;
 extern int SafeMSH;
@@ -136,32 +137,45 @@ bool GlobalEnemyInfo::FindNearestEnemy(byte NNUM, int* x, int* y, bool TowerFear
 	int MINR = 0xFFFE;
 	int ax = -1;
 	int ay = -1;
-	ArmyInfo* AINF = EINF[NNUM]->GAINF.AINF;
 	int Na = EINF[NNUM]->GAINF.NArmy;
-	for (int i = 0; i < Na; i++) {
-		if (AINF->N >= Min) {
-			int fx = (AINF->MinX + AINF->MaxX) >> 1;
-			int fy = (AINF->MinY + AINF->MaxY) >> 1;
-			int Top = GetTopology((fx << 8) + 128, (fy << 8) + 128);
-			if (Top != 0xFFFF) {
-				int dis = LinksDist[Top + TIND];
-				if (dis < MINR) {
-					MINR = dis;
-					ax = fx;
-					ay = fy;
+	//AI director: a preferred enemy nation may be set (target directive).
+	//Pass 0 only accepts armies near the town of that nation, pass 1 is the
+	//original search for the nearest enemy army of any nation.
+	int Pref = AID_PreferredEnemy(NNUM);
+	int PrefX = 0;
+	int PrefY = 0;
+	if (Pref != -1 && !AID_GetTownCenter(Pref, &PrefX, &PrefY))Pref = -1;
+	for (int pass = (Pref != -1 ? 0 : 1); pass < 2 && ax == -1; pass++) {
+		ArmyInfo* AINF = EINF[NNUM]->GAINF.AINF;
+		for (int i = 0; i < Na; i++) {
+			if (AINF->N >= Min) {
+				int fx = (AINF->MinX + AINF->MaxX) >> 1;
+				int fy = (AINF->MinY + AINF->MaxY) >> 1;
+				if (pass == 1 || Norma(fx - PrefX, fy - PrefY) < 20) {
+					int Top = GetTopology((fx << 8) + 128, (fy << 8) + 128);
+					if (Top != 0xFFFF) {
+						int dis = LinksDist[Top + TIND];
+						if (dis < MINR) {
+							MINR = dis;
+							ax = fx;
+							ay = fy;
+						};
+					};
 				};
 			};
+			AINF++;
 		};
-		AINF++;
 	};
 	if (ax == -1) {
 		int bx = 0;
 		int by = 0;
 		int bdis = 0xFFFF;
 		int TIND = MyTop*NAreas;
+		//Same two passes for single objects: first the preferred nation only
+		for (int pass = (Pref != -1 ? 0 : 1); pass < 2 && bdis == 0xFFFF; pass++)
 		for (int i = 0; i < MAXOBJECT; i++) {
 			OneObject* OB = Group[i];
-			if (OB && (!(OB->NMask&ms)) && !OB->Sdoxlo) {
+			if (OB && (!(OB->NMask&ms)) && !OB->Sdoxlo && (pass == 1 || OB->NNUM == Pref)) {
 				NewMonster* NM = OB->newMons;
 				if ((!(NM->Building || NM->LockType || NM->Wall)) || NM->Capture || !OB->Ready) {
 					int Top = GetTopology(OB->RealX >> 4, OB->RealY >> 4);

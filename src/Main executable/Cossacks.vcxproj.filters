@@ -95,6 +95,9 @@
     <ClCompile Include="DrawForms.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="AiDirector.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="Economy.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -455,6 +458,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Masks.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="AiDirector.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Megapolis.h">

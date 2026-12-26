@@ -2784,9 +2784,15 @@ int PrevCheckTime = 0;
 extern int PeaceTimeStage;
 extern int PeaceTimeLeft;
 
+void AiBridge_Process();
+
 void PostDrawGameProcess()
 {
 	RGAME.TryToFlushNetworkStream( 0 );
+
+	//Optional bridge to an external AI adviser (see AiDirector.cpp).
+	//Does nothing unless llm_bridge.on exists in the game folder.
+	AiBridge_Process();
 	if (PlayGameMode == 0 && NPlayers < 2)
 	{
 		PitchTicks = 0;

@@ -28,6 +28,7 @@
 #include "Sort.h"
 #include "ConstStr.h"
 #include "EinfoClass.h"
+#include "AiDirector.h"
 #include <crtdbg.h>
 
 extern const int kImportantMessageDisplayTime;
@@ -150,6 +151,7 @@ void FreeCell( int x, int y, byte NI )
 void City::CreateCity( byte N )
 {
 	memset( this, 0, sizeof City );
+	AID_Reset( N );
 	NATIONS[N].CITY = this;
 	Nat = &NATIONS[N];
 	NI = N;
@@ -2221,6 +2223,10 @@ void City::ProcessCreation()
 	//AI logic past this point
 	if ( CenterFound )
 	{
+		//AI director: stance directive, also for scripts that never call
+		//SetDefenseState()
+		DefenceStage = AID_DefenceStage( NI, DefenceStage );
+
 		SmartGamer( this );
 		FarmsUnderConstruction = 0;
 
@@ -3935,6 +3941,8 @@ int CheckMinArmyCreationAbility( Brigade* BR )
 			};
 		};
 	};
+	//AI director: armies may be told to gather more units before marching
+	int SizeFactor = AID_ArmySizeFactor( BR->CT->NI );
 	if ( BR->CT->DefenceStage )
 	{
 		for ( int i = 0; i < MaxBT; i++ )
@@ -3949,7 +3957,7 @@ int CheckMinArmyCreationAbility( Brigade* BR )
 	{
 		for ( int i = 0; i < MaxBT; i++ )
 		{
-			if ( NBMEM[i] >= BriMin[i] )
+			if ( NBMEM[i] >= BriMin[i] * SizeFactor )
 			{
 				return i;
 			};

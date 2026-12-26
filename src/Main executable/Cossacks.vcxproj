@@ -171,6 +171,7 @@
     <ClCompile Include="DeviceCD.cpp" />
     <ClCompile Include="Dialogs.cpp" />
     <ClCompile Include="DrawForms.cpp" />
+    <ClCompile Include="AiDirector.cpp" />
     <ClCompile Include="Economy.cpp" />
     <ClCompile Include="EinfoClass.cpp" />
     <ClCompile Include="ExConst.cpp" />
@@ -299,6 +300,7 @@
     <ClInclude Include="MapDiscr.h" />
     <ClInclude Include="Mapsprites.h" />
     <ClInclude Include="Masks.h" />
+    <ClInclude Include="AiDirector.h" />
     <ClInclude Include="Megapolis.h" />
     <ClInclude Include="Menu.h" />
     <ClInclude Include="Mgraph.h" />
