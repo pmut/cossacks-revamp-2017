@@ -1,0 +1,16 @@
+{
+  "game_dir": "C:/Games/Cossacks Back to War",
+
+  "base_url": "http://localhost:11434/v1",
+  "model": "qwen3:14b",
+
+  "api_key_env": "COSSACKS_LLM_API_KEY",
+  "api_key_file": "",
+
+  "interval_seconds": 45,
+  "timeout_seconds": 90,
+  "temperature": 0.2,
+  "max_tokens": 700,
+  "json_mode": true,
+  "extra_body": {}
+}

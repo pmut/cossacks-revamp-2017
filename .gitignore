@@ -1,0 +1,6 @@
+# local settings and secrets of the LLM bridge - never commit these
+tools/llm_bridge/config.json
+tools/llm_bridge/*.key
+tools/llm_bridge/*.token
+__pycache__/
+*.pyc

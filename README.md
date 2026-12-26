@@ -2,6 +2,8 @@
 
 # Cossacks: Back to War 1.42
 
+> **This fork: better computer players.** Bug fixes in the army and raid logic, computer players that trade and share surplus resources, an "AI director" that pushes army production when a nation is rich, and an optional bridge that lets a language model (local Ollama or a hosted API with a bearer token) set the strategy of the computer players. Not yet built or play-tested. Details and how-to (German): [docs/KI-VERBESSERUNGEN.md](docs/KI-VERBESSERUNGEN.md).
+
 <br/>
 
 This repo contains the results of a severe refactoring and bugfixing of the original source code from Cossacks: Back to War 1.35 released back in 2002. The solution is meant to be build in Visual Studio 2015 on a Windows 10 system.
