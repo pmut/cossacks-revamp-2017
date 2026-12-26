@@ -1,0 +1,64 @@
+# Builds dmcr.exe on a GitHub Windows runner and packs the AI patch archive.
+#  - every push to ai-improvements / master: build, archive as workflow artifact
+#  - tag push (e.g. 1.42-ai1): additionally attach the archive to a GitHub release
+#
+# The project targets Visual Studio 2015 (toolset v140, SDK 8.1), which the
+# runners no longer ship. The build therefore overrides the toolset with the
+# runner's current one; see docs/INSTALLATION.md for building with VS 2015.
+name: build
+
+on:
+  push:
+    branches: [ai-improvements, master]
+    tags: ['1.42-ai*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: microsoft/setup-msbuild@v2
+
+      - name: Build (Release, Win32)
+        shell: pwsh
+        run: >
+          msbuild src/Cossacks.sln /m /nologo /v:minimal
+          /p:Configuration=Release /p:Platform=x86
+          /p:PlatformToolset=v143 /p:WindowsTargetPlatformVersion=10.0
+
+      - name: Version label
+        id: ver
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            echo "label=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          else
+            echo "label=1.42-ai-dev-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Pack patch archive
+        shell: bash
+        run: |
+          python tools/make_patch_zip.py --version "${{ steps.ver.outputs.label }}"
+          python tools/llm_bridge/selftest.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cossacks142-AI-Patch-${{ steps.ver.outputs.label }}
+          path: Cossacks142-AI-Patch-*.zip
+
+      - name: Attach to release
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
+            gh release create "$GITHUB_REF_NAME" --title "Cossacks 1.42 AI patch $GITHUB_REF_NAME" \
+              --notes "Patch for the original Cossacks 1.42 release: replace dmcr.exe. See docs/INSTALLATION.md. Built automatically, not play-tested."
+          gh release upload "$GITHUB_REF_NAME" Cossacks142-AI-Patch-*.zip --clobber
