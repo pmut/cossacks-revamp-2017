@@ -104,6 +104,7 @@ static volatile LONG StopThread = 0;
 static HINTERNET Session = NULL;      //closed on exit to abort a request
 static bool NoJsonMode = false;       //server refused response_format
 static DWORD TestDoneAt = 0;          //the test result stays on screen for a while
+static unsigned int DiagSession = 0;  //game whose description was logged
 
 //-------------------------------------------------------------------------//
 
@@ -566,15 +567,41 @@ static DWORD WINAPI ThreadMain( LPVOID )
 		{
 			if (!ShowTest)
 			{
-				SetStatus( "The adviser is switched off.", false );
+				SetStatus( "The adviser is switched off.", true );
 			}
 		}
 		else if (Age > kStaleStateMs)
 		{
 			if (!ShowTest)
 			{
-				SetStatus( "Waiting for a game (random map with computer players).", false );
+				SetStatus( "Waiting for a game (random map with computer players).", true );
 			}
+		}
+		else if (Sess != DiagSession)
+		{//New game: write down what the adviser sees, once
+			DiagSession = Sess;
+			std::string D = "new game:";
+			for (int i = 0; i < St.N; i++)
+			{
+				char b[96];
+				const LlmNation& N = St.Nations[i];
+				sprintf( b, " nation %d %s%s", N.Nation, N.Computer ? "computer" : "human",
+					N.Computer ? ( N.Difficulty > 0 ? "" : " (easy: not advised)" ) : "" );
+				D += b;
+				if (N.Computer)
+				{
+					sprintf( b, " level %d", N.Difficulty );
+					D += b;
+				}
+				D += i + 1 < St.N ? "," : "";
+			}
+			D += Mission ? "; mission: not advised" : "; random map";
+			if (Paused)
+			{
+				D += ", paused";
+			}
+			Log( D );
+			continue;
 		}
 		else if (Mission)
 		{
@@ -582,7 +609,7 @@ static DWORD WINAPI ThreadMain( LPVOID )
 		}
 		else if (Paused)
 		{
-			SetStatus( "Game paused.", false );
+			SetStatus( "Game paused.", true );
 		}
 		else
 		{
@@ -688,6 +715,9 @@ void LlmSettings_Startup()
 	LockReady = true;
 	Shared = LLMSET;
 	StatusLine.clear();
+	Log( std::string( "game started; adviser " ) + ( LLMSET.Enabled ? "on" : "off" )
+		+ ", server " + LLMSET.BaseUrl + ", model " + LLMSET.Model
+		+ ", API key " + ( LLMSET.ApiKey[0] ? "set" : "empty" ) );
 	WakeEvent = CreateEvent( NULL, FALSE, FALSE, NULL );
 	DWORD Id;
 	Thread = CreateThread( NULL, 0, &ThreadMain, NULL, 0, &Id );
@@ -721,6 +751,9 @@ void LlmSettings_Apply( const LlmSettings* S )
 	Trim( LLMSET.Model );
 	Trim( LLMSET.ApiKey );
 	SaveSettings( &LLMSET );
+	Log( std::string( "settings applied; adviser " ) + ( LLMSET.Enabled ? "on" : "off" )
+		+ ", server " + LLMSET.BaseUrl + ", model " + LLMSET.Model
+		+ ", API key " + ( LLMSET.ApiKey[0] ? "set" : "empty" ) );
 	if (LockReady)
 	{
 		EnterCriticalSection( &Lock );
