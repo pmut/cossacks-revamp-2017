@@ -1,0 +1,158 @@
+//The "general": military leadership of a computer player, decision part.
+//
+//Platform independent: no Windows, no engine headers, integers only (the game
+//is a lockstep simulation, every machine must come to the same result). The
+//engine side is AiGeneral.cpp; tools/general_core_test.cpp fights small
+//simulated battles against this code.
+//
+//Positions are in army map cells (256 pixels). "Power" is a common scale for
+//the fighting strength of units, see AIG_UnitPower().
+
+#ifndef GENERAL_CORE_H
+#define GENERAL_CORE_H
+
+//Some game headers leave #pragma pack(1) on; see the note in LlmCore.h
+#pragma pack(push, 8)
+
+#define AIG_MAXARMIES 128
+#define AIG_MAXSPOTS  1024
+#define AIG_MAXMEMORY 24
+
+enum AigClass
+{
+	AIG_MELEE = 0,  //pikemen, swordsmen
+	AIG_SHOOT,      //musketeers, archers
+	AIG_GREN,       //grenadiers: infantry that destroys buildings
+	AIG_LIGHTCAV,
+	AIG_HEAVYCAV,
+	AIG_DRAGOON,    //mounted shooters
+	AIG_ART,        //cannons, mortars
+	AIG_NCLASSES,
+	AIG_NOFIGHT = -1
+};
+
+enum AigState
+{
+	AIG_GATHER = 0, //go to the rally point, merge, wait
+	AIG_ATTACK,
+	AIG_DEFEND,
+	AIG_RETREAT
+};
+
+//Everything of the enemy in one map square of 2x2 cells
+struct AigSpot
+{
+	int X, Y;       //cells: position of the most valuable object
+	int Power;      //units that can fight, without towers
+	int Towers;     //power of towers
+	int Value;      //what it is worth to take this place
+	int Nation;     //owner of the most valuable object
+	int Human;      //owner is a human player
+	int Building;   //there is a building (not only units)
+};
+
+struct AigArmy
+{
+	int Id;         //slot, 0..AIG_MAXARMIES-1
+	int X, Y;       //cells
+	int Units;
+	int Power;
+	int Class[AIG_NCLASSES];
+};
+
+//What an army shall do now
+struct AigOrder
+{
+	int State;
+	int X, Y;       //cells
+	int MergeInto;  //army id to join, or -1
+};
+
+struct AigMemory
+{
+	int X, Y;
+	int Power;      //enemy strength that beat us there
+	int Tick;
+};
+
+struct AigArmyState
+{
+	int State;
+	int X, Y;
+	int StartPower; //when the attack started
+	int Since;      //tick of the last change of state
+	int Quiet;      //thinks without an enemy at the target
+	int Stuck;      //thinks at the target in which nothing changed
+	int SeenEnemy;  //strengths at the last think, for Stuck
+	int SeenOwn;
+};
+
+//Persistent state of one computer player
+struct AigBrain
+{
+	int LastThink;
+	int WaitSince;  //the army at the rally point is ready since; -1 = is not
+	int Launches;
+	int Retreats;
+	AigArmyState Army[AIG_MAXARMIES];
+	AigMemory Memory[AIG_MAXMEMORY];
+};
+
+//Travel distance in cells between two places, or -1 if there is no way
+typedef int AigDistance( int x1, int y1, int x2, int y2, void* User );
+
+struct AigInput
+{
+	int Tick;
+	int Peace;           //nobody may attack yet
+	int Difficulty;      //0 easy .. 3 very hard
+	int RallyX, RallyY;
+	int HomeX, HomeY;    //centre of the town
+	//Optional wishes (LLM adviser); 0 = the general decides alone
+	int Stance;          //1 = stay home, 2 = attack early
+	int TargetNation;    //preferred enemy, or -1
+	int SizeFactor;      //1..4: gather more before marching
+
+	//Everything of the enemy is behind closed walls: the wall to breach,
+	//at a place that can be reached. Used if WallX >= 0.
+	int WallX, WallY;
+
+	const AigSpot* Spots;
+	int NSpots;
+	const AigArmy* Armies;
+	int NArmies;
+	const int* OwnX;     //places of the own buildings
+	const int* OwnY;
+	int NOwn;
+
+	AigDistance* Distance;
+	void* User;
+	void ( *Log )( const char* Text, void* User ); //may be null
+};
+
+#pragma pack(pop)
+
+void AIG_ResetBrain( AigBrain* B );
+//A slot is used for a new army: forget what the old one did
+void AIG_NewArmy( AigBrain* B, int Id, int Tick );
+//Strength of one unit
+int AIG_UnitPower( int Class, int Life );
+int AIG_TowerPower();
+//Decides for all armies; Out[i] belongs to In.Armies[i]
+void AIG_Think( AigBrain* B, const AigInput& In, AigOrder* Out );
+
+int AIG_Dist( int dx, int dy );
+//Enemy strength around a place
+int AIG_PowerNear( const AigInput& In, int x, int y, int r, bool WithTowers );
+int AIG_MemoryAt( const AigBrain* B, int x, int y, int Tick );
+
+//How much a unit of class Me prefers to attack an enemy of class Him:
+//distances are multiplied by this / 8, so less than 8 = preferred
+int AIG_TargetWeight( int Me, int Him );
+
+//Composition of the own army: how much this class is wanted, given what we
+//have and what the enemies have. 100 = as it should be, more = too few of
+//them, less = too many. Own/Enemy: units per class.
+int AIG_MixPercent( int Class, const int* Own, const int* Enemy );
+
+#endif

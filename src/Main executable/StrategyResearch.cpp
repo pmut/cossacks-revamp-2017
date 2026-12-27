@@ -44,7 +44,11 @@ class DamageMap(){
 };
 */
 extern int COUNTER;
-const byte StrCod[26] = { 0xFF,0xFF,0xFF,0xFF,0xFF,5,0xFF,0xFF,2,4,3,0,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0,1,2,2,0xFF,0xFF };
+//Usage -> 0 melee, 1 shooters, 2 cavalry, 3 cannons, 4 mortars, 5 towers
+//AI fix: dragoons (24) were ignored, peasants (23) counted as cavalry, and
+//archers (32) were read behind the end of the table
+const byte StrCod[34] = { 0xFF,0xFF,0xFF,0xFF,0xFF,5,0xFF,0xFF,2,4,3,0,0xFF,0xFF,0xFF,0,0xFF,0xFF,4,0xFF,0,1,2,0xFF,2,0xFF,
+	0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,1,0xFF };
 /*
 void GlobalArmyInfo::ResearchArmyDistribution(byte NI){
 #ifdef NOSTRATINF
@@ -224,7 +228,7 @@ void GlobalArmyInfo::ResearchArmyDistribution(byte NI) {
 		OneObject* OB = Group[MID];
 		if (OB && (!OB->Sdoxlo) && GN0 != GNFO.EINF[OB->NNUM]) {
 			NewMonster* NM = OB->newMons;
-			byte ID = StrCod[NM->Usage];
+			byte ID = NM->Usage < 34 ? StrCod[NM->Usage] : 0xFF;
 			if (ID != 0xFF) {
 				int xx1 = OB->RealX >> 10;
 				int yy1 = OB->RealY >> 10;

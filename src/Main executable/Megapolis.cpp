@@ -29,6 +29,7 @@
 #include "ConstStr.h"
 #include "EinfoClass.h"
 #include "AiDirector.h"
+#include "AiGeneral.h"
 #include <crtdbg.h>
 
 extern const int kImportantMessageDisplayTime;
@@ -750,6 +751,10 @@ void City::RegisterNewUnit( OneObject* OB )
 				}
 				else
 				{
+					if ( !AGRES && AIG_Active( NI ) && Defenders.NMemb + Guards.NMemb + FreeArmy.NMemb >= 20 )
+					{//The general keeps a small garrison only
+						AGRES = true;
+					}
 					if ( AGRES )
 					{
 						Agressors.AddObject( OB );
@@ -2140,7 +2145,8 @@ void City::HandleBrigades( int pNP )
 		}
 		if ( NeedOnWood > OnWood.NMemb )
 		{
-			//int NO=NeedOnWood-OnWood.NMemb;
+			//AI fix: move only the missing ones, not the whole number again
+			NeedOnWood -= OnWood.NMemb;
 			if ( NeedOnWood > Free.NMemb )
 			{
 				NeedOnWood = Free.NMemb;
@@ -2149,7 +2155,7 @@ void City::HandleBrigades( int pNP )
 		}
 		if ( NeedOnStone > OnStone.NMemb )
 		{
-			//int NO=NeedOnWood-OnStone.NMemb;
+			NeedOnStone -= OnStone.NMemb;
 			if ( NeedOnStone > Free.NMemb )
 			{
 				NeedOnStone = Free.NMemb;
@@ -4419,7 +4425,30 @@ char* AO_LST = "[AI_Army::LocalSendTo]";
 bool CheckArmyDanger( AI_Army* ARM );
 void ArmyLocalSendToLink( AI_Army* ARM )
 {
-	if ( rando() < 16384 )
+	if ( AIG_OrderChanged( ARM ) )
+	{//The general has a new order: do not finish the old march first
+		ARM->DeleteAOrder();
+		return;
+	}
+	if ( AIG_Leads( ARM ) )
+	{//Stop marching only if there really is somebody to fight; otherwise the
+		//whole army would search its way again and again
+		if ( !AIG_NoFight( ARM ) && CheckArmyDanger( ARM ) )
+		{
+			ArmyOrder* March = ARM->AOrder;
+			ARM->Bitva();
+			if ( ARM->AOrder != March )
+			{
+				if ( ARM->AOrder && ARM->AOrder->Next == March )
+				{
+					ARM->AOrder->Next = March->Next;
+					free( March );
+				}
+				return;
+			}
+		}
+	}
+	else if ( rando() < 16384 )
 	{
 		if ( CheckArmyDanger( ARM ) )
 		{
@@ -4895,6 +4924,9 @@ bool CheckArmyDanger( AI_Army* ARM )
 };
 void ArmyMakeBattleLink( AI_Army* ARM )
 {
+	//Computer players on random maps are led by the general (AiGeneral.cpp);
+	//what follows is the original logic for all others
+	if ( AIG_ArmyStep( ARM ) )return;
 	if ( PeaceTimeLeft )return;
 	if ( HandleArchers( ARM, 18 ) )
 	{
@@ -5570,6 +5602,13 @@ void AttackObjLink( OneObject* OBJ );
 void A_BitvaLink( AI_Army* ARM )
 {
 	rando();
+	if ( AIG_NoFight( ARM ) )
+	{//The general breaks off this battle
+		ARM->DeleteAOrder();
+		return;
+	}
+	const bool Weigh = AIG_Active( ARM->CT->NI );
+	static signed char EnClass[512];
 	Army_Bitva* OR1 = (Army_Bitva*) ARM->AOrder;
 	bool ARCHOBJ = HandleArchers( ARM, 10000000 );
 	//1.Check range of battle
@@ -5663,6 +5702,11 @@ void A_BitvaLink( AI_Army* ARM )
 		OR1->AddEnemXY( xx, yy, ARM->TopPos, msk );
 	};
 	//4.Attack service
+	for ( int t = 0; Weigh && t < OR1->NEn && t < 512; t++ )
+	{
+		OneObject* EOB = Group[OR1->Enm[t]];
+		EnClass[t] = EOB ? AIG_ClassOf( EOB->newMons ) : AIG_NOFIGHT;
+	}
 	bool MorPresent = false;
 	for ( int i = 0; i < ARM->NExBrigs; i++ )
 	{
@@ -5686,6 +5730,7 @@ void A_BitvaLink( AI_Army* ARM )
 						byte mms = NM->KillMask;
 						int MinR = ADC->MinR_Attack;
 						int MaxR = ADC->MaxR_Attack;
+						int MyClass = Weigh ? AIG_ClassOf( NM ) : AIG_NOFIGHT;
 						int myx = OB->RealX;
 						int myy = OB->RealY;
 						if ( MaxR )
@@ -5715,6 +5760,15 @@ void A_BitvaLink( AI_Army* ARM )
 									int R = Norma( myx - EOB->RealX, myy - EOB->RealY ) >> 4;
 									if ( R > MinR )
 									{
+										//Prefer what this kind of unit is good against
+										//(cavalry: guns and shooters, not pikes), and
+										//fighters to peasants and buildings
+										const bool InRange = R < MaxR;
+										if ( Weigh )
+										{
+											int EClass = EnClass[t];
+											R = R * ( EClass == AIG_NOFIGHT ? 12 : AIG_TargetWeight( MyClass, EClass ) ) / 8;
+										}
 										if ( R < NearDist/*&&(dan<7||R<MaxR||MorPresent)*/ )
 										{
 											//checking for direction of motion
@@ -5734,7 +5788,7 @@ void A_BitvaLink( AI_Army* ARM )
 												NearDist = R;
 											};
 										};
-										if ( R < MaxR&&R < ReadyDist )
+										if ( InRange&&R < ReadyDist )
 										{
 											ReadyMID = MID;
 											ReadyDist = R;
@@ -5810,6 +5864,7 @@ void UpdateAttackR( AdvCharacter* ADC )
 void AI_Army::Bitva()
 {
 	if ( SpecialOrder )return;
+	if ( AIG_NoFight( this ) )return; //on the retreat
 	if ( tmtmt - LastBitvaTime < 64 || ( AOrder&&AOrder->ALink == &A_BitvaLink ) )return;
 	LastBitvaTime = tmtmt;
 	Army_Bitva* OR1 = (Army_Bitva*) CreateOrder( 1, sizeof Army_Bitva );
@@ -6269,6 +6324,12 @@ void CheckDiversants( City* CT )
 			if ( OB->newMons->Usage == FastHorseID )NDivers++;
 		};
 	};
+	const bool General = AIG_Active( CT->NI );
+	if ( General )
+	{//Raids for the whole game, but not one after the other into the same guns
+		if ( !AIG_RaidDue( CT ) )return;
+		if ( CT->NDivr > 3 )CT->NDivr = 3;
+	}
 	int Maxdvr = MaxDiver[CT->NDivr];
 	if ( NDivers >= Maxdvr&&CT->NDivr < 16 )
 	{
@@ -6297,11 +6358,287 @@ void CheckDiversants( City* CT )
 				AIAR->Diversia();
 				AIAR->Spec = 5;
 				CT->NDivr++;
+				if ( General )AIG_RaidStarted( CT );
 			};
 			BriMax[2] = old;
 		};
 	};
 };
+//------------------------------ The general -------------------------------------//
+//Engine side functions that need the army internals of this file; the rest
+//is in AiGeneral.cpp.
+
+bool AIG_InBattle( AI_Army* ARM )
+{
+	return ARM->AOrder && ARM->AOrder->ALink == &A_BitvaLink;
+}
+
+bool AIG_HasBattleOrder( AI_Army* ARM )
+{
+	ArmyOrder* OR = ARM->AOrder;
+	while ( OR && OR->Next )
+	{
+		OR = OR->Next;
+	}
+	return !OR || OR->ALink == &ArmyMakeBattleLink;
+}
+
+void AIG_Fight( AI_Army* ARM )
+{
+	ARM->Bitva();
+}
+
+//Src joins Dst (same way as in ArmyMakeBattleLink)
+void AIG_MergeArmies( City* CT, int Dst, int Src )
+{
+	AI_Army* D = CT->ARMS + Dst;
+	AI_Army* S = CT->ARMS + Src;
+	if ( Dst == Src || !D->Enabled || !S->Enabled )
+	{
+		return;
+	}
+	S->ClearAOrders();
+	int N = S->NExBrigs;
+	for ( int j = 0; j < N; j++ )
+	{
+		Brigade* BR = S->ExBrigs[j].Brig;
+		D->AddBrigade( BR );
+		if ( !BR->WarType )
+		{
+			if ( BR->NMemb )
+			{//No brigade was free: these wait for the next army
+				BR->RemoveObjects( BR->NMemb, &CT->Agressors );
+			}
+			BR->DeleteAll();
+			BR->Enabled = 0;
+		}
+	}
+	S->NExBrigs = 0;
+	S->ClearArmy();
+	S->Enabled = false;
+	D->Spec = 0;
+	AI_PurgeDefArms( CT );
+}
+
+//Row of a brigade in the marching order: 0 = front, 2 = rear, 3 = flank
+static int AIG_RowOf( ExtendedBrigade* EB )
+{
+	Brigade* BR = EB->Brig;
+	int Class = AIG_MELEE;
+	for ( int j = 0; j < BR->NMemb; j++ )
+	{
+		if ( BR->Memb[j] != 0xFFFF )
+		{
+			OneObject* OB = Group[BR->Memb[j]];
+			if ( OB && OB->Serial == BR->MembSN[j] && !OB->Sdoxlo && AIG_ClassOf( OB->newMons ) != AIG_NOFIGHT )
+			{//The first members of a formation are its officer and drummer
+				Class = AIG_ClassOf( OB->newMons );
+				if ( !( OB->newMons->Officer || OB->newMons->Baraban ) )
+				{
+					break;
+				}
+			}
+		}
+	}
+	switch ( Class )
+	{
+	case AIG_SHOOT:
+	case AIG_GREN:
+		return 1;
+	case AIG_ART:
+		return 2;
+	case AIG_LIGHTCAV:
+	case AIG_HEAVYCAV:
+	case AIG_DRAGOON:
+		return 3;
+	}
+	return 0;
+}
+
+//Like AI_Army::LocalSendTo, but in battle order towards the direction of
+//march: pikemen in front, shooters behind them, guns in the rear, cavalry on
+//the wings
+void AIG_FormationSendTo( AI_Army* ARM, int px, int py, int dirx, int diry )
+{
+	int N = ARM->NExBrigs;
+	if ( !N )
+	{
+		return;
+	}
+	px >>= 6;
+	py >>= 6;
+	int L = Norma( dirx, diry );
+	int ux = 16;
+	int uy = 0;
+	if ( L > 0 )
+	{
+		ux = dirx * 16 / L;
+		uy = diry * 16 / L;
+	}
+
+	int Count[4] = { 0, 0, 0, 0 };
+	for ( int i = 0; i < N; i++ )
+	{
+		Count[AIG_RowOf( ARM->ExBrigs + i )]++;
+	}
+	int Widest = 1;
+	int RowPos[3];
+	int Rows = 0;
+	for ( int r = 0; r < 3; r++ )
+	{
+		RowPos[r] = Rows;
+		if ( Count[r] )
+		{//Not wider than 5 brigades, otherwise a second line of the same kind
+			Rows += ( Count[r] + 4 ) / 5;
+			int W = Count[r] < 5 ? Count[r] : 5;
+			if ( W > Widest )
+			{
+				Widest = W;
+			}
+		}
+	}
+
+	int sz = sizeof( ALST_Order ) + ( N > 3 ? ( N - 3 ) * 10 : 0 );
+	ALST_Order* AOR = (ALST_Order*) ARM->CreateOrder( 1, sz );
+	AOR->N = N;
+	int Used[4] = { 0, 0, 0, 0 };
+	//Pass 0 only finds the middle of the formation: the army must arrive at
+	//the place itself, not in front of it
+	int SumSide = 0;
+	int SumBack = 0;
+	for ( int n = 0; n < 2 * N; n++ )
+	{
+		int i = n % N;
+		if ( n == N )
+		{
+			SumSide /= N;
+			SumBack /= N;
+			memset( Used, 0, sizeof( Used ) );
+		}
+		int r = AIG_RowOf( ARM->ExBrigs + i );
+		int k = Used[r]++;
+		int side;  //across the march, in half steps
+		int back;  //lines behind the front
+		if ( r == 3 )
+		{//left, right, left, ...
+			int out = Widest + 1 + ( k >> 2 ) * 2;
+			side = ( k & 1 ) ? out : -out;
+			back = ( k >> 1 ) & 1;
+		}
+		else
+		{
+			int line = k / 5;
+			int InLine = Count[r] - line * 5;
+			if ( InLine > 5 )InLine = 5;
+			side = ( k % 5 ) * 2 - ( InLine - 1 );
+			back = RowPos[r] + line;
+		}
+		if ( n < N )
+		{
+			SumSide += side;
+			SumBack += back;
+			continue;
+		}
+		side -= SumSide;
+		back -= SumBack;
+		//4 cells of 64 pixels between neighbours, 3 between lines
+		int x1 = px + ( -uy * side * 2 - ux * back * 3 ) / 16;
+		int y1 = py + ( ux * side * 2 - uy * back * 3 ) / 16;
+		if ( x1 < 0 )x1 = 0;
+		if ( y1 < 0 )y1 = 0;
+		CheckTopPos( px, py, &x1, &y1 );
+		Brigade* BR = ARM->ExBrigs[i].Brig;
+		word* pos = AOR->pos + i * 5;
+		pos[0] = x1;
+		pos[1] = y1;
+		pos[2] = BR->ID;
+		pos[3] = BR->SN;
+		pos[4] = 0;
+		if ( r == 2 )
+		{
+			BR->LinearLocalSendTo( ( x1 << 6 ) + 32, ( y1 << 6 ) + 32, 128 + 64, 0 );
+		}
+		else
+		{
+			BR->LocalSendTo( ( x1 << 6 ) + 32, ( y1 << 6 ) + 32, 128 + 64, 0 );
+		}
+	}
+	AOR->Message = AO_LST;
+	AOR->Prio = 0;
+	AOR->Size = sz;
+	AOR->ALink = &ArmyLocalSendToLink;
+}
+
+//Units waiting at the barracks become an army of all kinds, which gathers
+//with the others at the rally point
+static void AIG_FormArmy( City* CT )
+{
+	if ( CT->FreeArmy.NMemb )
+	{
+		CT->FreeArmy.RemoveObjects( CT->FreeArmy.NMemb, &CT->Agressors );
+	}
+	//Light cavalry is kept for a raid when one is due
+	int Raids = 0;
+	for ( int i = 0; i < MaxArm; i++ )
+	{
+		AI_Army* AR = CT->ARMS + i;
+		if ( AR->Enabled && AR->AOrder && AR->AOrder->ALink == &A_DiversiaLink )
+		{
+			Raids++;
+		}
+	}
+	const bool Raid = CT->AI_FAST_DIVERSION && Raids < 2 && AIG_RaidDue( CT );
+	int Count[MaxBT];
+	memset( Count, 0, sizeof( Count ) );
+	Brigade* AG = &CT->Agressors;
+	for ( int i = 0; i < AG->NMemb; i++ )
+	{
+		word MID = AG->Memb[i];
+		OneObject* OB = MID != 0xFFFF ? Group[MID] : NULL;
+		if ( OB && OB->Serial == AG->MembSN[i] && !OB->Sdoxlo && OB->Usage < 34 && ArmType[OB->Usage] < MaxBT )
+		{
+			Count[ArmType[OB->Usage]]++;
+		}
+	}
+	if ( Raid && Count[2] <= 40 )
+	{
+		Count[2] = 0;
+	}
+	int Total = 0;
+	for ( int t = 0; t < MaxBT; t++ )
+	{
+		Total += Count[t];
+	}
+	if ( Total < 8 || !AI_HasFreeBrigade( CT ) )
+	{
+		return;
+	}
+	int id = CT->GetFreeArmy();
+	if ( id == -1 )
+	{
+		return;
+	}
+	if ( CT->NDefArms >= CT->MaxDefArms )
+	{
+		CT->MaxDefArms += 64;
+		CT->DefArms = (word*) realloc( CT->DefArms, CT->MaxDefArms << 1 );
+	}
+	CT->DefArms[CT->NDefArms++] = id;
+	AI_Army* ARM = CT->ARMS + id;
+	ARM->Enabled = true;
+	for ( int t = 0; t < MaxBT; t++ )
+	{
+		if ( Count[t] )
+		{
+			ARM->CreateMinimalArmyFromBrigade( AG, t );
+		}
+	}
+	ARM->Spec = 0;
+	AIG_ArmyCreated( CT, id );
+	ARM->Parad();
+	ARM->MakeBattle();
+}
+
 //------------------------------MAIN STRATEGICAL BRAIN---------------------------//
 void SHIP_DIVERSIA( AI_Army* ARM );
 void SmartGamer( City* CT )
@@ -6312,11 +6649,17 @@ void SmartGamer( City* CT )
 	{
 		//AI fix: drop disabled and duplicate army IDs from DefArms
 		AI_PurgeDefArms( CT );
+		const bool General = AIG_Active( CT->NI );
+		if ( General )
+		{
+			AIG_City( CT );
+			AIG_FormArmy( CT );
+		}
 		//AI fix: form as many armies as the waiting units allow, not just one
 		//per call, and also form a mixed army when no single unit type reaches
 		//its minimum (a crowd of 100 pikemen and 45 each of musketeers,
 		//dragoons and hussars used to wait forever)
-		for ( int Made = 0; Made < MaxBT; Made++ )
+		for ( int Made = 0; Made < MaxBT && !General; Made++ )
 		{
 			if ( !AI_HasFreeBrigade( CT ) )
 			{
@@ -6381,6 +6724,7 @@ void SmartGamer( City* CT )
 				CT->NDefArms++;
 				AI_Army* ARM = CT->ARMS + Aind;
 				ARM->Enabled = true;
+				AIG_ArmyCreated( CT, Aind );
 				ARM->CreateMinimalArmyFromBrigade( &CT->Settlers, AType );
 				ARM->Parad();
 				SHIP_DIVERSIA( ARM );
@@ -6424,7 +6768,8 @@ void SmartGamer( City* CT )
 									Norma( ARM->MaxX - xx, ARM->MinY - yy ) < 10 ||
 									Norma( ARM->MaxX - xx, ARM->MaxY - yy ) < 10 )
 								{
-									if ( ARM->NSword + ARM->NCaval + ARM->NMort > 50 )
+									//AI fix: musketeers and cannons raise the alarm too
+									if ( ARM->NSword + ARM->NCaval + ARM->NMort + ARM->NStrel + ARM->NPush > 20 )
 									{
 										Danger[NDanger] = k;
 										NDanger++;
@@ -7233,7 +7578,8 @@ int GetBestVictimForArchers( byte NI, int x, int y, int R, int MyTop )
 		OneObject*OB = Group[i];
 		if ( OB&&OB->RealX > minx&&OB->RealX<maxx&&OB->RealY>miny&&OB->RealY < maxy && !OB->Sdoxlo )
 		{
-			int ofs = ( ( OB->RealX - x0 ) >> 9 ) + ( ( ( OB->RealX - x0 ) >> 9 ) << 6 );
+			//AI fix: the second term used RealX - x0 as well
+			int ofs = ( ( OB->RealX - x0 ) >> 9 ) + ( ( ( OB->RealY - y0 ) >> 9 ) << 6 );
 			if ( ofs < 4096 )
 			{
 				if ( !( OB->newMons->Artilery || OB->Sdoxlo ) )

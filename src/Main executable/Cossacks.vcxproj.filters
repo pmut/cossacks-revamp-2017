@@ -104,6 +104,12 @@
     <ClCompile Include="LlmCore.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="AiGeneral.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="GeneralCore.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="Economy.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -473,6 +479,12 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="LlmCore.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="AiGeneral.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="GeneralCore.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Megapolis.h">

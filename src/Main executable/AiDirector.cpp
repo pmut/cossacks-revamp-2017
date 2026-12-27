@@ -47,6 +47,7 @@
 #include "ActiveScenary.h"
 #include "EinfoClass.h"
 #include "AiDirector.h"
+#include "AiGeneral.h"
 #include "LlmSettings.h"
 
 extern City CITY[8];
@@ -78,6 +79,7 @@ void AID_Reset( byte NI )
 			AI_Directive[NI][i] = 0;
 		}
 		AID_ResetThreat( NI );
+		AIG_Reset( NI );
 	}
 }
 
@@ -244,7 +246,8 @@ int AID_EnemyNearTown( byte NI )
 			int ay = ( int( AINF[i].MinY ) + int( AINF[i].MaxY ) ) >> 1;
 			if (Norma( ax - cx, ay - cy ) < 12)
 			{
-				Near += AINF[i].N;
+				//Units, not AINF[i].N: that is a sum of FORCE values
+				Near += AINF[i].NSword + AINF[i].NStrel + AINF[i].NCaval + AINF[i].NPush + AINF[i].NMort;
 			}
 		}
 	}
@@ -539,6 +542,9 @@ bool AID_IsArmyProducer( Nation* NT, word NIndex )
 //Adjusts the arguments of the script call TryUnit(). Called from TryUnit().
 void AID_AdjustUnitWish( Nation* NT, word NIndex, int* Max, int* CostPercent, int* Probability )
 {
+	//The general wants a mixed army that fits the enemy
+	AIG_UnitWish( NT, NIndex, Max, CostPercent, Probability );
+
 	int Factor = AID_MilitaryFactor( NT->NNUM );
 	if (Factor <= 1)
 	{

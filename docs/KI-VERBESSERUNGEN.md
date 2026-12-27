@@ -75,6 +75,12 @@ Daraus entstehen die bekannten Schwächen:
   bekämpfen weiterhin Feinde in Reichweite. Kann sich ein Computerspieler nie
   5 Schiffe leisten, bleiben seine Schiffe zur Verteidigung am Hafen.
 
+### Militärische Führung: der General (ab 1.42-ai11)
+
+Auf Zufallskarten führt jetzt ein „General“ die Truppen jedes
+Computerspielers: gemischte Verbände, Sammeln, Zielwahl, Rückzug, Gedächtnis
+für Niederlagen. Er braucht kein LLM. Einzelheiten: [GENERAL.md](GENERAL.md).
+
 ### 2. Wirtschaft (`Economy.cpp`, nur Zufallskarten)
 
 - Eine KI mit fertigem Markt tauscht Überschuss gegen eine fast leere

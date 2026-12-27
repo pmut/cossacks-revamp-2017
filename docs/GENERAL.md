@@ -1,0 +1,84 @@
+# Der General: militärische Führung der Computerspieler
+
+Ab 1.42-ai11 führt auf Zufallskarten ein „General“ die Truppen jedes
+Computerspielers. Vorher lief jede Armee, meist nach Truppenart getrennt, zum
+nächsten Feind, und niemand merkte sich, wo die letzte gestorben war.
+
+Der General arbeitet **ohne LLM**. Missionen und Kampagnen behalten die alte
+Logik.
+
+> **Stand:** Die Entscheidungen sind mit nachgestellten Gefechten geprüft
+> (`tools/general_core_test.cpp`, läuft bei jedem Build). Im Spiel ist er noch
+> nicht erprobt.
+
+## Was er tut
+
+- **Lagebild** (alle 64 Spieltakte): Wo stehen feindliche Truppen, Türme und
+  lohnende Ziele? Er bewertet Einheiten nach Art und Lebenspunkten. Die
+  Kampfwerte der Spieldaten sind dafür unbrauchbar: Eine Kanone zählt dort so
+  viel wie ein Bauer.
+- **Sammeln:** Neue Truppen aller Arten gehen zu einem Sammelpunkt vor der
+  Stadt und werden dort zu einer Armee.
+- **Angriff:** Erst ab 40 Mann (im Lauf der Partie bis 120) und nur, wenn die
+  Armee dem Ziel überlegen ist. Er wägt Wert, Verteidigung und Entfernung ab,
+  nimmt also eher die schwach bewachte Mine als die befestigte Stadt. Wartet
+  er lange, begnügt er sich mit weniger Übermacht.
+- **Keine Kolonnen hintereinander:** Zum selben Ziel geht keine zweite Armee,
+  solange die erste unterwegs ist. Eine zweite Front braucht doppelt so viele
+  Truppen.
+- **Marschordnung:** Pikeniere vorn, Schützen dahinter, Geschütze hinten,
+  Kavallerie an den Flügeln.
+- **Im Gefecht:** Kavallerie bevorzugt Geschütze und Schützen und meidet
+  Pikeniere, Schützen bevorzugen Kavallerie. Bauern und Gebäude kommen
+  zuletzt.
+- **Abbruch:** Ist der Feind vor Ort deutlich stärker, zieht sich die Armee
+  zurück. Der Ort bleibt im Gedächtnis: Der nächste Angriff dort braucht
+  entsprechend mehr Truppen oder geht woanders hin. Die Erinnerung verblasst.
+- **Verteidigung:** Die nächsten Armeen laufen dorthin, wo der Feind steht,
+  bis sie ihm klar überlegen sind. Angreifer kommen nur zurück, wenn es daheim
+  nicht reicht.
+- **Truppenmix:** Zu viele gleiche Einheiten werden nicht weiter ausgebildet,
+  solange eine fehlende Art baubar ist. Der Mix richtet sich nach dem Gegner:
+  gegen Reiter mehr Schützen, gegen Schützen mehr schwere Kavallerie.
+- **Überfälle** leichter Kavallerie gibt es während der ganzen Partie, mit
+  Pausen dazwischen.
+
+Auf „Leicht“ greift er früher und mit weniger Übermacht an, lernt nicht aus
+Niederlagen und achtet nicht auf den Mix.
+
+## Mit LLM
+
+Ist der KI-Berater eingeschaltet, sind seine vier Werte Wünsche: bevorzugter
+Gegner, zu Hause bleiben, früher angreifen, größere Armeen. Zu einem
+aussichtslosen Angriff kann das Modell den General nicht zwingen.
+
+## Protokoll
+
+Der General schreibt seine Entscheidungen nach `ai_general.log` im
+Spielordner:
+
+```
+   7680 nation 1: army 3 (1240) attacks 62,18, defence 480
+   9984 nation 1: army 3 (610) breaks off at 62,18, enemy strength 1450
+```
+
+In Klammern steht die Stärke, danach der Ort in Kartenfeldern zu 256 Pixeln.
+Alle 1500 Takte folgt eine Übersicht mit Truppen und Mix. Die Datei darf
+jederzeit gelöscht werden.
+
+## Alte und neue Logik vergleichen
+
+Eine Datei `ai_general.cfg` im Spielordner mit der Zeile
+
+```
+old=2
+```
+
+gibt Nation 2 die alte Armeelogik, mehrere durch Komma getrennt. So spielen
+beide in derselben Partie. Gilt nur im Einzelspieler.
+
+## Grenzen
+
+- Landungen auf anderen Inseln und Flotten führt er nicht.
+- Was gebaut und erforscht wird, bestimmen weiter die Volk-Skripte.
+- Nach dem Laden eines Spielstands sammeln sich alle Armeen zuerst neu.

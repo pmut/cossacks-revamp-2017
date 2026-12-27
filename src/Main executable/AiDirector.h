@@ -19,6 +19,8 @@ void AID_ResetAll();
 void DoCmdAiDirective( byte NI, byte Param, int Value );
 
 int AID_MilitaryFactor( byte NI );
+class GeneralObject;
+bool AID_IsArmyUnit( GeneralObject* GO );
 void AID_AdjustUnitWish( Nation* NT, word NIndex, int* Max, int* CostPercent, int* Probability );
 void AID_AdjustUpgradeWish( Nation* NT, int* CostPercent, int* Probability );
 bool AID_DefenceStage( byte NI, bool ScriptValue );

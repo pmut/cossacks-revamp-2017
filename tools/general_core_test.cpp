@@ -1,0 +1,494 @@
+//Tests of the general's decisions (GeneralCore.cpp) with small simulated
+//battles. Needs no game and no Windows.
+//
+//  g++ -std=c++11 -Wall -I "src/Main executable" tools/general_core_test.cpp "src/Main executable/GeneralCore.cpp" -o general_core_test && ./general_core_test
+
+#include "GeneralCore.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static int Failed = 0;
+static bool Verbose = false;
+
+static void Check( const char* Name, bool Ok )
+{
+	printf( "%s  %s\n", Ok ? "ok  " : "FAIL", Name );
+	if (!Ok)
+	{
+		Failed++;
+	}
+}
+
+//--- A tiny world: enemy places, own armies, linear attrition -------------
+
+struct World
+{
+	AigSpot Spot[64];
+	int NSpot;
+	AigArmy Army[AIG_MAXARMIES];
+	int NArmy;
+	int OwnX[8], OwnY[8];
+	int NOwn;
+	int Tick;
+	int Island;     //x beyond which nothing can be reached; 0 = none
+	int Growth;     //units the player trains per think
+	int NextId;
+	int Lost;       //own power lost
+	int Killed;
+	int Taken;      //value taken
+	int AttacksOn[64];
+	AigBrain B;
+	AigInput In;
+};
+
+static int WorldDist( int x1, int y1, int x2, int y2, void* U )
+{
+	World* W = (World*) U;
+	if (W->Island && ( ( x1 > W->Island ) != ( x2 > W->Island ) ))
+	{
+		return -1;
+	}
+	return AIG_Dist( x1 - x2, y1 - y2 );
+}
+
+static void WorldLog( const char* T, void* U )
+{
+	if (Verbose)
+	{
+		printf( "      %6d %s\n", ( (World*) U )->Tick, T );
+	}
+}
+
+static void Init( World* W )
+{
+	memset( W, 0, sizeof( *W ) );
+	AIG_ResetBrain( &W->B );
+	W->NOwn = 1;
+	W->OwnX[0] = 10;
+	W->OwnY[0] = 10;
+	W->In.RallyX = 16;
+	W->In.RallyY = 10;
+	W->In.HomeX = 10;
+	W->In.HomeY = 10;
+	W->In.Difficulty = 2;
+	W->In.TargetNation = -1;
+	W->In.WallX = -1;
+	W->Growth = 2;
+	W->NextId = 0;
+}
+
+static int AddSpot( World* W, int x, int y, int Power, int Towers, int Value )
+{
+	AigSpot* S = &W->Spot[W->NSpot];
+	S->X = x;
+	S->Y = y;
+	S->Power = Power;
+	S->Towers = Towers;
+	S->Value = Value;
+	S->Nation = 0;
+	S->Human = 1;
+	return W->NSpot++;
+}
+
+static void AddArmy( World* W, int x, int y, int Units, int Power )
+{
+	AigArmy* A = &W->Army[W->NArmy++];
+	memset( A, 0, sizeof( *A ) );
+	A->Id = W->NextId++ % AIG_MAXARMIES;
+	A->X = x;
+	A->Y = y;
+	A->Units = Units;
+	A->Power = Power;
+	AIG_NewArmy( &W->B, A->Id, W->Tick );
+}
+
+static int Step( int From, int To, int Max )
+{
+	int d = To - From;
+	return From + ( d > Max ? Max : ( d < -Max ? -Max : d ) );
+}
+
+static void Run( World* W, int Thinks )
+{
+	for (int t = 0; t < Thinks; t++)
+	{
+		W->Tick += 64;
+		if (W->Growth && t % 10 == 0 && W->NArmy < 100)
+		{
+			AddArmy( W, 10, 10, W->Growth * 10, W->Growth * 10 * 12 );
+		}
+		W->In.Tick = W->Tick;
+		W->In.Spots = W->Spot;
+		W->In.NSpots = W->NSpot;
+		W->In.Armies = W->Army;
+		W->In.NArmies = W->NArmy;
+		W->In.OwnX = W->OwnX;
+		W->In.OwnY = W->OwnY;
+		W->In.NOwn = W->NOwn;
+		W->In.Distance = &WorldDist;
+		W->In.User = W;
+		W->In.Log = &WorldLog;
+		int Before = W->B.Launches;
+		AigOrder O[AIG_MAXARMIES];
+		AIG_Think( &W->B, W->In, O );
+		if (W->B.Launches > Before)
+		{
+			for (int i = 0; i < W->NArmy; i++)
+			{
+				if (O[i].State == AIG_ATTACK && W->B.Army[W->Army[i].Id].Since == W->Tick)
+				{
+					for (int k = 0; k < W->NSpot; k++)
+					{
+						if (W->Spot[k].X == O[i].X && W->Spot[k].Y == O[i].Y)
+						{
+							W->AttacksOn[k]++;
+						}
+					}
+				}
+			}
+		}
+		//merge
+		for (int i = 0; i < W->NArmy; i++)
+		{
+			if (O[i].MergeInto >= 0)
+			{
+				for (int k = 0; k < W->NArmy; k++)
+				{
+					if (W->Army[k].Id == O[i].MergeInto)
+					{
+						W->Army[k].Units += W->Army[i].Units;
+						W->Army[k].Power += W->Army[i].Power;
+						W->Army[i].Units = W->Army[i].Power = 0;
+					}
+				}
+			}
+		}
+		//move and fight: a side loses a part of the other side's strength
+		for (int i = 0; i < W->NArmy; i++)
+		{
+			AigArmy* A = &W->Army[i];
+			if (A->Units <= 0)
+			{
+				continue;
+			}
+			A->X = Step( A->X, O[i].X, 1 );
+			A->Y = Step( A->Y, O[i].Y, 1 );
+			int Enemy = 0;
+			for (int k = 0; k < W->NSpot; k++)
+			{
+				if (AIG_Dist( W->Spot[k].X - A->X, W->Spot[k].Y - A->Y ) <= 3)
+				{
+					Enemy += W->Spot[k].Power + W->Spot[k].Towers;
+				}
+			}
+			if (Enemy)
+			{
+				int Hit = A->Power / 25 + 1;
+				for (int k = 0; k < W->NSpot && Hit > 0; k++)
+				{
+					AigSpot* S = &W->Spot[k];
+					if (AIG_Dist( S->X - A->X, S->Y - A->Y ) <= 3)
+					{
+						int h = Hit < S->Power ? Hit : S->Power;
+						S->Power -= h;
+						Hit -= h;
+						W->Killed += h;
+						h = Hit < S->Towers ? Hit : S->Towers;
+						S->Towers -= h;
+						Hit -= h;
+					}
+				}
+				int Loss = Enemy / 25 + 1;
+				Loss = Loss < A->Power ? Loss : A->Power;
+				A->Units -= A->Units * Loss / A->Power;
+				A->Power -= Loss;
+				W->Lost += Loss;
+				if (A->Power <= 0)
+				{
+					A->Units = 0;
+				}
+			}
+			else
+			{
+				for (int k = 0; k < W->NSpot; k++)
+				{
+					if (AIG_Dist( W->Spot[k].X - A->X, W->Spot[k].Y - A->Y ) <= 2)
+					{
+						W->Taken += W->Spot[k].Value;
+						W->Spot[k].Value = 0;
+					}
+				}
+			}
+		}
+		int n = 0;
+		for (int i = 0; i < W->NArmy; i++)
+		{
+			if (W->Army[i].Units > 0)
+			{
+				W->Army[n++] = W->Army[i];
+			}
+		}
+		W->NArmy = n;
+	}
+}
+
+static int CountState( World* W, int State )
+{
+	int n = 0;
+	for (int i = 0; i < W->NArmy; i++)
+	{
+		n += W->B.Army[W->Army[i].Id].State == State;
+	}
+	return n;
+}
+
+static World W;
+
+int main( int argc, char** )
+{
+	Verbose = argc > 1;
+
+	//--- small groups gather, then take a weakly defended place
+	Init( &W );
+	AddSpot( &W, 60, 10, 200, 0, 80 );
+	Run( &W, 9 ); //20 units
+	Check( "does not march with a handful of units", W.B.Launches == 0 );
+	Run( &W, 40 );
+	Check( "small groups merge and attack, one column only", W.B.Launches == 1 );
+	Run( &W, 200 );
+	Check( "weak target is taken", W.Taken == 80 );
+
+	//--- never throws armies at a fortress it cannot beat
+	Init( &W );
+	int Fort = AddSpot( &W, 60, 10, 20000, 1600, 80 );
+	W.Growth = 2;
+	Run( &W, 150 );
+	Check( "no attack on a hopeless fortress", W.B.Launches == 0 && W.Lost == 0 );
+
+	//--- prefers the open flank to the strong point
+	Init( &W );
+	Fort = AddSpot( &W, 50, 10, 3000, 800, 100 );
+	int Mine = AddSpot( &W, 50, 60, 100, 0, 60 );
+	Run( &W, 120 );
+	Check( "goes for the weakly held mine", W.AttacksOn[Mine] == 1 && W.Spot[Mine].Value == 0 );
+	Check( "not into the strong point while weaker", W.AttacksOn[Fort] == 0 );
+	Run( &W, 300 );
+	Check( "takes the strong point once superior", W.AttacksOn[Fort] == 1 && W.Spot[Fort].Value == 0 );
+
+	//--- ambush: the defence is much stronger than it looked -> break off, remember
+	Init( &W );
+	int A = AddSpot( &W, 50, 10, 300, 0, 100 );
+	W.Growth = 0;
+	AddArmy( &W, 16, 10, 100, 1200 );
+	Run( &W, 5 );
+	Check( "attack starts", CountState( &W, AIG_ATTACK ) == 1 );
+	Run( &W, 26 );
+	W.Spot[A].Power = 4000; //reinforcements arrive while the army is close
+	Run( &W, 6 );
+	Check( "breaks off against superior numbers", W.B.Retreats >= 1 && W.NArmy == 1 && W.Army[0].Power > 300 );
+	Check( "remembers the defeat", AIG_MemoryAt( &W.B, 50, 10, W.Tick ) > 1000 );
+	W.Spot[A].Power = 300;  //looks weak again
+	Run( &W, 60 );
+	Check( "does not run into the same trap at once", W.AttacksOn[A] == 1 );
+	Check( "memory fades", AIG_MemoryAt( &W.B, 50, 10, W.Tick + 40000 ) < 50 );
+
+	//--- defence
+	Init( &W );
+	AddSpot( &W, 80, 10, 100, 0, 50 );
+	AddArmy( &W, 16, 10, 60, 800 );
+	W.Growth = 0;
+	int Raid = AddSpot( &W, 12, 14, 200, 0, 0 );
+	Run( &W, 1 );
+	Check( "defends the town first", CountState( &W, AIG_DEFEND ) == 1 && W.B.Launches == 0 );
+	Run( &W, 60 );
+	Check( "raiders are beaten", W.Spot[Raid].Power == 0 );
+	Run( &W, 150 );
+	Check( "attacks again afterwards", W.B.Launches >= 1 );
+
+	//--- small map: the enemy town next door is not an attack on us
+	Init( &W );
+	W.Growth = 0;
+	AddArmy( &W, 16, 10, 80, 1000 );
+	AddSpot( &W, 18, 10, 300, 0, 80 );
+	W.Spot[0].Building = 1;
+	Run( &W, 1 );
+	Check( "garrison in its own town is no alarm", CountState( &W, AIG_DEFEND ) == 0 );
+
+	//--- a couple of scouts do not stop the war effort
+	Init( &W );
+	W.Growth = 0;
+	AddArmy( &W, 16, 10, 80, 1000 );
+	AddSpot( &W, 60, 10, 100, 0, 80 );
+	AddSpot( &W, 12, 12, 20, 0, 0 );
+	Run( &W, 3 );
+	Check( "two scouts are no alarm", W.B.Launches == 1 );
+
+	//--- attack far away is called back only if home is too weak
+	Init( &W );
+	W.Growth = 0;
+	AddSpot( &W, 60, 10, 100, 0, 80 );
+	AddArmy( &W, 16, 10, 80, 1000 );
+	Run( &W, 20 );
+	AddArmy( &W, 10, 10, 60, 700 );
+	Raid = AddSpot( &W, 12, 14, 300, 0, 0 );
+	Run( &W, 1 );
+	Check( "attackers go on while home can defend itself", CountState( &W, AIG_ATTACK ) == 1 && CountState( &W, AIG_DEFEND ) == 1 );
+	W.Spot[Raid].Power = 2000;
+	Run( &W, 1 );
+	Check( "attackers come back when home is in danger", CountState( &W, AIG_ATTACK ) == 0 );
+
+	//--- islands and peace
+	Init( &W );
+	AddSpot( &W, 60, 10, 0, 0, 100 );
+	W.Island = 40;
+	Run( &W, 200 );
+	Check( "no attack on what cannot be reached", W.B.Launches == 0 );
+	Init( &W );
+	AddSpot( &W, 60, 10, 0, 0, 100 );
+	W.In.Peace = 1;
+	Run( &W, 100 );
+	Check( "no attack in peace time", W.B.Launches == 0 );
+	W.In.Peace = 0;
+	Run( &W, 100 );
+	Check( "attack after peace time", W.B.Launches >= 1 );
+
+	//--- wishes of the adviser are optional and limited
+	Init( &W );
+	AddSpot( &W, 60, 10, 100, 0, 100 );
+	W.In.Stance = 1;
+	Run( &W, 150 );
+	Check( "adviser: stay home", W.B.Launches == 0 );
+	Init( &W );
+	AddSpot( &W, 60, 10, 20000, 0, 100 );
+	W.In.Stance = 2;
+	Run( &W, 100 );
+	Check( "adviser cannot force a suicide attack", W.B.Launches == 0 );
+
+	//--- a building it cannot destroy does not hold the army forever
+	Init( &W );
+	W.Growth = 0;
+	AddArmy( &W, 16, 10, 100, 1200 );
+	AddSpot( &W, 40, 10, 0, 0, 50 );
+	AddSpot( &W, 40, 40, 0, 0, 50 );
+	for (int t = 0; t < 120; t++)
+	{
+		W.Spot[0].Value = 50;
+		Run( &W, 1 );
+	}
+	Check( "moves on from an indestructible building", W.Spot[1].Value == 0 );
+
+	//--- long war against a defender of the same size: must make progress,
+	//and must not lose much more than it kills
+	Init( &W );
+	W.Growth = 3;
+	AddSpot( &W, 60, 30, 1500, 320, 200 );
+	AddSpot( &W, 50, 5, 300, 160, 60 );
+	AddSpot( &W, 30, 60, 200, 0, 60 );
+	AddSpot( &W, 70, 60, 900, 160, 80 );
+	Run( &W, 1500 );
+	printf( "      long war: taken %d of 400, lost %d, killed %d, launches %d, retreats %d\n",
+		W.Taken, W.Lost, W.Killed, W.B.Launches, W.B.Retreats );
+	Check( "long war: takes everything", W.Taken == 400 );
+	Check( "long war: losses in proportion", W.Lost < W.Killed * 2 );
+
+	//--- found in review: situations that froze the armies
+	Init( &W );
+	W.Growth = 0;
+	AddArmy( &W, 16, 10, 100, 1200 );
+	AddSpot( &W, 40, 10, 0, 0, 60 );
+	AddSpot( &W, 46, 10, 0, 160, 0 );  //a tower in sight, out of reach
+	AddSpot( &W, 40, 40, 0, 0, 60 );
+	Run( &W, 150 );
+	Check( "a tower in the distance does not hold the army", W.Spot[2].Value == 0 );
+
+	Init( &W );
+	W.Growth = 0;
+	AddArmy( &W, 16, 10, 100, 1200 );
+	AddSpot( &W, 35, 10, 50, 0, 60 );
+	W.OwnX[1] = 41;
+	W.OwnY[1] = 10;
+	W.NOwn = 2;
+	W.Island = 40;
+	AddSpot( &W, 44, 10, 60, 0, 0 );   //riders on the other bank, near our mine
+	Run( &W, 60 );
+	Check( "enemies that cannot be reached do not stop the war", W.B.Launches >= 1 && W.Spot[0].Value == 0 );
+
+	Init( &W );
+	W.Growth = 0;
+	AddArmy( &W, 16, 10, 100, 1200 );
+	AddSpot( &W, 60, 10, 200, 0, 100 );
+	W.Island = 40;
+	W.In.WallX = 38;
+	W.In.WallY = 10;
+	Run( &W, 3 );
+	Check( "walled-in enemy: goes for the wall", W.B.Launches == 1 && CountState( &W, AIG_ATTACK ) == 1 );
+
+	Init( &W );
+	W.Growth = 0;
+	W.In.Difficulty = 0;
+	AddArmy( &W, 16, 10, 100, 1200 );
+	AddSpot( &W, 60, 10, 1500, 0, 100 );
+	Run( &W, 130 );
+	Check( "easy: attacks with less and does not turn back at once", W.B.Launches == 1 && W.Lost > 0 );
+
+	Init( &W );
+	W.Growth = 0;
+	AddArmy( &W, 11, 10, 30, 400 );
+	AddArmy( &W, 21, 10, 30, 400 );
+	AddSpot( &W, 60, 10, 50, 0, 100 );
+	Run( &W, 3 );
+	Check( "armies on both sides of the rally point merge", W.NArmy == 1 );
+
+	//--- composition of the army
+	int NoEnemy[AIG_NCLASSES] = { 0 };
+	int Pikes[AIG_NCLASSES] = { 200, 20, 0, 0, 0, 0, 0 };
+	int Riders[AIG_NCLASSES] = { 0, 0, 0, 40, 60, 20, 0 };
+	int Muskets[AIG_NCLASSES] = { 10, 150, 0, 0, 0, 0, 6 };
+	int Mixed[AIG_NCLASSES] = { 25, 35, 8, 7, 12, 8, 5 };
+	Check( "only pikemen: enough of them, others are missing", AIG_MixPercent( AIG_MELEE, Pikes, NoEnemy ) <= 70
+		&& AIG_MixPercent( AIG_SHOOT, Pikes, NoEnemy ) >= 130 && AIG_MixPercent( AIG_HEAVYCAV, Pikes, NoEnemy ) >= 130 );
+	Check( "a mixed army is left alone", AIG_MixPercent( AIG_MELEE, Mixed, NoEnemy ) > 70 && AIG_MixPercent( AIG_MELEE, Mixed, NoEnemy ) < 130 );
+	Check( "against riders: more shooters", AIG_MixPercent( AIG_SHOOT, Mixed, Riders ) > AIG_MixPercent( AIG_SHOOT, Mixed, NoEnemy ) );
+	Check( "against musketeers: more heavy cavalry", AIG_MixPercent( AIG_HEAVYCAV, Mixed, Muskets ) >= 130 );
+
+	//--- many random wars: nobody may freeze, nobody may bleed out
+	unsigned int Seed = 12345;
+	int Idle = 0, Bled = 0, Won = 0;
+	const int Wars = 300;
+	for (int w = 0; w < Wars; w++)
+	{
+		Init( &W );
+		int All = 0;
+		int Places = 2 + ( Seed >> 8 ) % 7;
+		W.Growth = 2 + w % 3;
+		W.In.Difficulty = 1 + w % 3;
+		for (int i = 0; i < Places; i++)
+		{
+			int r[5];
+			for (int k = 0; k < 5; k++)
+			{
+				Seed = Seed * 1103515245u + 12345u;
+				r[k] = ( Seed >> 16 ) & 0x7FFF;
+			}
+			int Value = 20 + r[4] % 100;
+			AddSpot( &W, 30 + r[0] % 70, 5 + r[1] % 90, r[2] % 1500, ( r[3] % 4 ) * 160, Value );
+			All += Value;
+		}
+		Run( &W, 1500 );
+		Won += W.Taken == All;
+		Idle += W.B.Launches == 0;
+		Bled += W.Lost > W.Killed * 2 + 500;
+	}
+	printf( "      %d random wars: %d won completely, %d without any attack, %d with heavy losses\n", Wars, Won, Idle, Bled );
+	Check( "random wars: never idle", Idle == 0 );
+	Check( "random wars: never bleeds out", Bled == 0 );
+	Check( "random wars: nearly all won", Won >= Wars * 95 / 100 );
+
+	//--- unit ratings
+	Check( "a cannon counts, a pikeman counts less", AIG_UnitPower( AIG_ART, 25000 ) > 4 * AIG_UnitPower( AIG_MELEE, 95 ) );
+	Check( "cavalry goes for guns, not for pikes", AIG_TargetWeight( AIG_LIGHTCAV, AIG_ART ) < AIG_TargetWeight( AIG_LIGHTCAV, AIG_MELEE ) );
+
+	printf( "%s\n", Failed ? "SOME TESTS FAILED" : "all tests passed" );
+	return Failed ? 1 : 0;
+}

@@ -46,12 +46,14 @@ jobs:
             echo "label=1.42-ai-dev-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Unit test of the LLM adviser code
+      - name: Unit tests (LLM adviser, general)
         shell: cmd
         run: |
           for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars32.bat"
           cl /nologo /EHsc /W3 /I "src\Main executable" tools\llm_core_test.cpp "src\Main executable\LlmCore.cpp" /Fe:llm_core_test.exe || exit /b 1
-          llm_core_test.exe
+          llm_core_test.exe || exit /b 1
+          cl /nologo /EHsc /W3 /I "src\Main executable" tools\general_core_test.cpp "src\Main executable\GeneralCore.cpp" /Fe:general_core_test.exe || exit /b 1
+          general_core_test.exe
 
       - name: Pack patch archive
         shell: bash
