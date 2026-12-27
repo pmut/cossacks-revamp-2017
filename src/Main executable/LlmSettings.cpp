@@ -585,12 +585,12 @@ static DWORD WINAPI ThreadMain( LPVOID )
 			{
 				char b[96];
 				const LlmNation& N = St.Nations[i];
-				sprintf( b, " nation %d %s%s", N.Nation, N.Computer ? "computer" : "human",
-					N.Computer ? ( N.Difficulty > 0 ? "" : " (easy: not advised)" ) : "" );
+				sprintf( b, " nation %d %s", N.Nation, N.Computer ? "computer" : "human" );
 				D += b;
 				if (N.Computer)
 				{
-					sprintf( b, " level %d", N.Difficulty );
+					static const char* Level[4] = { "easy", "normal", "hard", "very hard" };
+					sprintf( b, " (%s)", N.Difficulty >= 0 && N.Difficulty < 4 ? Level[N.Difficulty] : "?" );
 					D += b;
 				}
 				D += i + 1 < St.N ? "," : "";
@@ -618,7 +618,7 @@ static DWORD WINAPI ThreadMain( LPVOID )
 			DWORD Interval = LLM_IntervalSeconds[S.Interval] * 1000;
 			if (!NAdvise)
 			{
-				SetStatus( "No computer players to advise (only humans, or all on easy).", true );
+				SetStatus( "No computer players to advise (only human players).", true );
 			}
 			else if (!Asked || Sess != LastSession || GetTickCount() - LastAsk >= Interval)
 			{

@@ -50,6 +50,7 @@ int main()
 	S.Nations[0] = MakeNation( 0, false, 1, 3000, 0 );    //human, alone
 	S.Nations[1] = MakeNation( 2, true, 12, 45000, 120 ); //computer, allied with 3
 	S.Nations[2] = MakeNation( 3, true, 12, 800, 0 );     //computer, allied with 2
+	S.Nations[2].Difficulty = 0;                          //on easy: advised as well
 
 	//--- question ---
 	int NAdvise = 0;

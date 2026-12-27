@@ -108,14 +108,15 @@ void DoCmdAiDirective( byte NI, byte Param, int Value )
 }
 
 //Are the directives in effect for this nation? Missions and campaigns keep
-//their original behaviour, and so does the 'Easy' computer player.
+//their original behaviour. On 'Easy' only what the LLM adviser sets
+//explicitly has an effect; the automatic rule stays off there.
 static bool AID_Active( byte NI )
 {
 	if (NI > 6 || SCENINF.hLib)
 	{
 		return false;
 	}
-	return NATIONS[NI].AI_Enabled && CITY[NI].Difficulty > 0;
+	return NATIONS[NI].AI_Enabled != 0;
 }
 
 //Multiplier (1..4) for the military wishes of the nation script.
@@ -131,6 +132,10 @@ int AID_MilitaryFactor( byte NI )
 	if (Value > 0)
 	{
 		return Value;
+	}
+	if (CITY[NI].Difficulty == 0)
+	{//Easy: no automatic push
+		return 1;
 	}
 
 	//Automatic: the smallest of the six stocks decides

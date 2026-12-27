@@ -52,7 +52,7 @@ Daraus entstehen die bekannten Schwächen:
 - Eine KI gibt Überschuss an Verbündete ab (Mensch oder Computer), denen eine
   Ressource fast ausgegangen ist, mit den üblichen 30 % Abzug.
 
-### 3. KI-Direktor (`AiDirector.cpp`, nur Zufallskarten, nicht auf „Leicht“)
+### 3. KI-Direktor (`AiDirector.cpp`, nur Zufallskarten; auf „Leicht“ nur mit LLM)
 
 Zwischen Skript und Engine liegen jetzt vier Stellschrauben pro Computerspieler:
 

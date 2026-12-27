@@ -83,8 +83,8 @@ der Nationen.
 1. Auf der Einstellungsseite **Test connection** drücken. Die Statuszeile
    muss `Test OK` melden.
 2. `Adviser` auf `On`, **Apply**.
-3. Eine Zufallskarte mit Computerspielern beginnen, deren Stufe nicht
-   „Leicht“ ist.
+3. Eine Zufallskarte mit Computerspielern beginnen oder einen solchen
+   Spielstand laden. Die Stufe der Computerspieler ist egal.
 4. `llm_adviser.log` im Spielordner zeigt jede Entscheidung mit Begründung:
 
    ```
@@ -124,7 +124,7 @@ Token eine Partie kostet, steht zusätzlich nach jeder Antwort im Protokoll.
 | `Waiting for a game …` | Keine Partie läuft. Normal im Menü. |
 | `A mission is running …` | Missionen und Kampagnen sind ausgenommen. |
 | `Game paused.` | Während der Pause wird nicht gefragt. |
-| `No computer players to advise …` | Nur Menschen oder nur Computerspieler auf „Leicht“. |
+| `No computer players to advise …` | In der Partie gibt es keine Computerspieler. |
 | `cannot connect …` | Server läuft nicht, Adresse oder Port falsch, Firewall. |
 | `server name not found …` | Tippfehler in der Server-URL. |
 | `no answer in time …` | Modell zu langsam (Grenze 90 s) oder Server hängt. |
@@ -234,8 +234,9 @@ einfach die Nummer der Nation; die Umrechnung auf Wert + 1 macht das Spiel.
 Truppen eine Armee gebildet wird und losmarschiert, wird mit diesem Wert
 multipliziert. Im Original sind das je nach Truppenart 16 bis 36 Einheiten.
 
-Alle vier wirken nur auf Zufallskarten und nicht bei Computerspielern auf
-„Leicht“.
+Alle vier wirken nur auf Zufallskarten. Bei Computerspielern auf „Leicht“
+wirkt nur, was das Modell ausdrücklich setzt; die automatische Regel bei
+`military` = 0 bleibt dort aus.
 
 ### Was das Modell gesagt bekommt
 

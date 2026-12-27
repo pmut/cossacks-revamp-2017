@@ -17,7 +17,7 @@ struct LlmNation
 	int Nation;
 	bool Computer;
 	int TeamMask;     //two nations are allies if their masks share a bit
-	int Difficulty;   //0 = easy: not advised
+	int Difficulty;   //0 easy, 1 normal, 2 hard, 3 very hard
 	int Res[6];       //wood, gold, stone, food, iron, coal
 	int Units[5];     //peasants, infantry, cavalry, artillery, ships
 	int Buildings;

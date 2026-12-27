@@ -49,8 +49,9 @@ Ohne weitere Einrichtung, auf Zufallskarten:
 - Computerspieler handeln am Markt und geben Überschuss an Verbündete ab.
 - Reiche Computerspieler bauen mehr Kasernen, Ställe und Truppen.
 
-Computerspieler auf „Leicht“ bekommen nur die Fehlerkorrekturen und das Teilen
-mit Verbündeten. Missionen und Kampagnen bekommen nur die Fehlerkorrekturen.
+Computerspieler auf „Leicht“ bekommen ohne LLM nur die Fehlerkorrekturen und
+das Teilen mit Verbündeten; mit eingeschaltetem LLM-Berater werden auch sie
+beraten. Missionen und Kampagnen bekommen nur die Fehlerkorrekturen.
 Einzelheiten: [KI-VERBESSERUNGEN.md](KI-VERBESSERUNGEN.md).
 
 Die LLM-Anbindung ist zusätzlich und freiwillig. Sie ist aus, bis sie im

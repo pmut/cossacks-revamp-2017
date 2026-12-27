@@ -456,7 +456,7 @@ std::string LlmCore_BuildQuestion( const LlmState& S, int* NAdvise )
 	int Count = 0;
 	for (int i = 0; i < S.N; i++)
 	{
-		if (S.Nations[i].Computer && S.Nations[i].Difficulty > 0)
+		if (S.Nations[i].Computer)
 		{
 			Append( Q, Count ? ",%d" : "%d", S.Nations[i].Nation );
 			Count++;
@@ -643,7 +643,7 @@ int LlmCore_ParseOrders( const std::string& Content, const LlmState& S,
 				Me = &S.Nations[k];
 			}
 		}
-		if (!Me || !Me->Computer || Me->Difficulty <= 0)
+		if (!Me || !Me->Computer)
 		{
 			continue;
 		}
