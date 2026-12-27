@@ -73,8 +73,8 @@ static const char* kPresetModel[LLM_NPROVIDERS] = {
 
 const int LLM_IntervalSeconds[LLM_NINTERVALS] = { 20, 30, 45, 60, 90, 120 };
 
-static const int kTimeoutMs = 90000;    //answer of the model
-static const int kMaxTokens = 1000;
+static const int kTimeoutMs = 180000;   //answer of the model (thinking models are slow)
+static const int kMaxTokens = 4000; //upper limit only; thinking models need room
 static const DWORD kStaleStateMs = 20000; //older state: no game is running
 
 LlmSettings LLMSET;
@@ -576,6 +576,10 @@ static DWORD WINAPI ThreadMain( LPVOID )
 			{
 				SetStatus( "Waiting for a game (random map with computer players).", true );
 			}
+		}
+		else if (St.N == 0)
+		{//Loading or leaving a game: no nations yet
+			Wait = 1000;
 		}
 		else if (Sess != DiagSession)
 		{//New game: write down what the adviser sees, once

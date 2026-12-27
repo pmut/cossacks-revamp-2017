@@ -504,23 +504,9 @@ bool LlmCore_ExtractContent( const std::string& Body, std::string* Content, std:
 		*Error = "the server's answer is not JSON";
 		return false;
 	}
-	const JVal* Choices = Root.Get( "choices" );
-	if (!Choices || Choices->T != JVal::Arr || Choices->A.empty())
-	{
-		*Error = "the server's answer has no 'choices'";
-		return false;
-	}
-	const JVal* Msg = Choices->A[0].Get( "message" );
-	const JVal* Text = Msg ? Msg->Get( "content" ) : 0;
-	if (!Text || Text->T != JVal::Str)
-	{
-		*Error = "the server's answer has no message text";
-		return false;
-	}
-	*Content = Text->S;
 	const JVal* Usage = Root.Get( "usage" );
 	if (Tokens && Usage)
-	{
+	{//Counted first: failed answers cost tokens as well
 		int Total, In, Out;
 		if (AsInt( Usage->Get( "total_tokens" ), &Total ))
 		{
@@ -530,6 +516,50 @@ bool LlmCore_ExtractContent( const std::string& Body, std::string* Content, std:
 		{
 			*Tokens = In + Out;
 		}
+	}
+	const JVal* Choices = Root.Get( "choices" );
+	if (!Choices || Choices->T != JVal::Arr || Choices->A.empty())
+	{
+		*Error = "the server's answer has no 'choices'";
+		return false;
+	}
+	const JVal* Msg = Choices->A[0].Get( "message" );
+	const JVal* Text = Msg ? Msg->Get( "content" ) : 0;
+	const JVal* Finish = Choices->A[0].Get( "finish_reason" );
+	bool OutOfTokens = Finish && Finish->T == JVal::Str && Finish->S == "length";
+	Content->clear();
+	if (Text && Text->T == JVal::Str)
+	{
+		*Content = Text->S;
+	}
+	if (Content->find( '{' ) == std::string::npos && Msg)
+	{//Thinking models may deliver their text separately (Ollama, DeepSeek, ...)
+		const char* Fields[2] = { "reasoning_content", "reasoning" };
+		for (int i = 0; i < 2; i++)
+		{
+			const JVal* R = Msg->Get( Fields[i] );
+			if (R && R->T == JVal::Str && R->S.find( '{' ) != std::string::npos)
+			{
+				*Content = R->S;
+				break;
+			}
+		}
+	}
+	if (Content->find( '{' ) == std::string::npos)
+	{
+		if (OutOfTokens)
+		{
+			*Error = "the model used up all tokens while thinking, before it answered";
+		}
+		else if (!Text || Text->T != JVal::Str)
+		{
+			*Error = "the server's answer has no message text";
+		}
+		else
+		{
+			*Error = "no JSON object in the model's answer";
+		}
+		return false;
 	}
 	return true;
 }

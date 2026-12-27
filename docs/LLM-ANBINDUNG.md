@@ -56,7 +56,11 @@ und Modell `qwen3:14b` sind voreingestellt, API Key bleibt leer.
 - **Proxy mit Token vor Ollama:** Provider **Custom server**, Adresse des
   Proxys als Server-URL, Token als API Key.
 - **Denkmodus:** Bei Modellen, deren Name mit `qwen3` beginnt, hängt das Spiel
-  `/no_think` an die Frage an, damit das Modell nicht lange vorab nachdenkt.
+  `/no_think` an die Frage an. Manche Ollama-Versionen ignorieren das; dann
+  denkt das Modell vor jeder Antwort lange nach (auf einer P40 schnell 30–90 s).
+  Das Spiel lässt bis zu 4000 Token Antwort und 3 Minuten Zeit zu und sucht das
+  JSON notfalls auch im Denktext. Schneller und ohne Denkphase sind
+  Instruct-Modelle wie `qwen2.5:14b-instruct`.
 
 ### B) Externer Anbieter mit Bearer-Token
 
@@ -127,7 +131,8 @@ Token eine Partie kostet, steht zusätzlich nach jeder Antwort im Protokoll.
 | `No computer players to advise …` | In der Partie gibt es keine Computerspieler. |
 | `cannot connect …` | Server läuft nicht, Adresse oder Port falsch, Firewall. |
 | `server name not found …` | Tippfehler in der Server-URL. |
-| `no answer in time …` | Modell zu langsam (Grenze 90 s) oder Server hängt. |
+| `no answer in time …` | Modell zu langsam (Grenze 3 min) oder Server hängt. |
+| `the model used up all tokens while thinking …` | Ein denkendes Modell hat seine 4000 Token verbraucht, bevor es geantwortet hat. Ein Instruct-Modell ohne Denkphase wählen. |
 | `secure connection failed …` | https-Problem, z. B. Proxy mit eigenem Zertifikat. |
 | `server answered HTTP 401` / `403` | API Key fehlt oder ist ungültig. |
 | `server answered HTTP 404` | Server-URL oder Modellname stimmt nicht. |

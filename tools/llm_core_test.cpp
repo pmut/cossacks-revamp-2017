@@ -105,6 +105,17 @@ int main()
 	LlmCore_ExtractContent( Body, &Content, &Error, &Tokens );
 	Check( "no usage: tokens unknown", Tokens == -1 );
 
+	//--- thinking models ---
+	Check( "JSON in the reasoning field is used",
+		LlmCore_ExtractContent( "{\"choices\":[{\"message\":{\"content\":\"\",\"reasoning\":\"I think... {\\\"orders\\\": []}\"},\"finish_reason\":\"stop\"}]}",
+			&Content, &Error, &Tokens ) && Content.find( "orders" ) != std::string::npos );
+	Check( "out of tokens while thinking is reported",
+		!LlmCore_ExtractContent( "{\"choices\":[{\"message\":{\"content\":\"\",\"reasoning\":\"hmm, let me think\"},\"finish_reason\":\"length\"}],\"usage\":{\"total_tokens\":1978}}",
+			&Content, &Error, &Tokens ) && Error.find( "thinking" ) != std::string::npos && Tokens == 1978 );
+	Check( "empty answer is reported",
+		!LlmCore_ExtractContent( "{\"choices\":[{\"message\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}",
+			&Content, &Error, &Tokens ) && Error == "no JSON object in the model's answer" );
+
 	//--- broken answers ---
 	Check( "no JSON in the text", LlmCore_ParseOrders( "I think they should attack.", S, D, 8, 0, &Error ) == -1 );
 	Check( "no orders list", LlmCore_ParseOrders( "{\"answer\": 1}", S, D, 8, 0, &Error ) == -1 );
