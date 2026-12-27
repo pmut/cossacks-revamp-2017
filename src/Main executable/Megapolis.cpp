@@ -6363,7 +6363,7 @@ void SmartGamer( City* CT )
 			}
 		};
 		//--------------Settlers---------------
-		AType = CheckSuperMinArmyCreationAbility( &CT->Settlers );
+		int AType = CheckSuperMinArmyCreationAbility( &CT->Settlers );
 		if ( AType != -1 )
 		{
 			int Aind = CT->GetFreeArmy();
