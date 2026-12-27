@@ -30,6 +30,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include <time.h>
 #include <string>
 #include "LlmSettings.h"
@@ -103,6 +104,9 @@ static HANDLE WakeEvent = NULL;
 static volatile LONG StopThread = 0;
 static HINTERNET Session = NULL;      //closed on exit to abort a request
 static bool NoJsonMode = false;       //server refused response_format
+static bool NoNativeOllama = false;   //no Ollama API (/api/chat) at this address
+static bool NoThinkFields = false;    //server refused "think"/"reasoning_effort"
+static bool UsedNativeLogged = false;
 static DWORD TestDoneAt = 0;          //the test result stays on screen for a while
 static unsigned int DiagSession = 0;  //game whose description was logged
 
@@ -438,15 +442,58 @@ static bool HttpPost( const std::string& Url, const std::string& Key, const std:
 }
 
 //Asks the model once. Returns false and fills *Error on any failure.
+static std::string HttpErrorText( int Status, const std::string& Detail )
+{
+	char b[48];
+	sprintf( b, "server answered HTTP %d", Status );
+	std::string Error = b;
+	if (Status == 401 || Status == 403)
+	{
+		Error += " (API key missing or not valid)";
+	}
+	else if (Status == 404)
+	{
+		Error += " (check server URL and model name)";
+	}
+	else if (Status == 429)
+	{
+		Error += " (rate limit or no credit left)";
+	}
+	if (!Detail.empty())
+	{
+		Error += ": " + Detail;
+	}
+	return Error;
+}
+
+static bool Contains( const std::string& Text, const char* Part )
+{
+	std::string L = Text;
+	for (size_t i = 0; i < L.size(); i++)
+	{
+		L[i] = char( tolower( (unsigned char) L[i] ) );
+	}
+	return L.find( Part ) != std::string::npos;
+}
+
+//Asks the model once. Returns false and fills *Error on any failure.
+//
+//Local servers are first asked in the way that is fastest for them, and the
+//game falls back step by step when a server does not understand it:
+//  1. Ollama's own API /api/chat with "think": false (provider "Ollama" only)
+//  2. /chat/completions with "think": false, "reasoning_effort": "none"
+//     (providers "Ollama" and "Custom server")
+//  3. /chat/completions as the OpenAI API defines it
+//Each fallback is remembered until the server URL or the provider changes.
 static bool AskModel( const LlmSettings& S, const std::string& System, const std::string& User,
 	int MaxTokens, std::string* Content, double* Seconds, std::string* Error, int* Tokens = 0 )
 {
-	std::string Url = S.BaseUrl;
-	while (!Url.empty() && Url[Url.size() - 1] == '/')
+	std::string Base = S.BaseUrl;
+	while (!Base.empty() && Base[Base.size() - 1] == '/')
 	{
-		Url.erase( Url.size() - 1 );
+		Base.erase( Base.size() - 1 );
 	}
-	if (Url.empty())
+	if (Base.empty())
 	{
 		*Error = "no server URL";
 		return false;
@@ -456,18 +503,79 @@ static bool AskModel( const LlmSettings& S, const std::string& System, const std
 		*Error = "no model name";
 		return false;
 	}
-	Url += "/chat/completions";
 
 	std::string Question = User;
 	if (!strncmp( S.Model, "qwen3", 5 ))
 	{//Qwen3 thinks at length before it answers; this asks it not to
 		Question += " /no_think";
 	}
-
+	bool Local = ( S.Provider == 0 || S.Provider == LLM_PROVIDER_CUSTOM );
 	DWORD Start = GetTickCount();
-	for (int Attempt = 0; Attempt < 2; Attempt++)
+
+	//1. Ollama's own API
+	if (S.Provider == 0 && !NoNativeOllama)
 	{
-		std::string Body = LlmCore_BuildRequest( S.Model, System, Question, !NoJsonMode, MaxTokens, 0.2 );
+		std::string Root = Base;
+		if (Root.size() >= 3 && Root.compare( Root.size() - 3, 3, "/v1" ) == 0)
+		{
+			Root.erase( Root.size() - 3 );
+		}
+		std::string Body = LlmCore_BuildOllamaRequest( S.Model, System, Question, !NoJsonMode, MaxTokens, 0.2 );
+		int Status = 0;
+		std::string Response;
+		if (!HttpPost( Root + "/api/chat", S.ApiKey, Body, &Status, &Response, Error ))
+		{
+			return false;
+		}
+		if (Status == 200)
+		{
+			*Seconds = ( GetTickCount() - Start ) / 1000.0;
+			if (LlmCore_ExtractOllamaContent( Response, Content, Error, Tokens ))
+			{
+				if (!UsedNativeLogged)
+				{
+					UsedNativeLogged = true;
+					Log( "using Ollama API /api/chat with thinking off" );
+				}
+				return true;
+			}
+			if (Contains( Response, "\"choices\"" ) || !Contains( Response, "\"message\"" ))
+			{//Not Ollama behind this address: use the OpenAI API from now on
+				NoNativeOllama = true;
+				Log( "no Ollama API (/api/chat) at this address, using /chat/completions" );
+			}
+			else
+			{
+				return false;
+			}
+		}
+		else
+		{
+			std::string Detail = LlmCore_ErrorText( Response );
+			if (Status == 404 && Contains( Detail, "model" ) && Contains( Detail, "not found" ))
+			{//Ollama itself: the model is not there
+				*Error = HttpErrorText( Status, Detail );
+				return false;
+			}
+			if (Status == 401 || Status == 403)
+			{
+				*Error = HttpErrorText( Status, Detail );
+				return false;
+			}
+			//404, 405, 400 ...: no Ollama API behind this address (a proxy)
+			NoNativeOllama = true;
+			char b[64];
+			sprintf( b, "no Ollama API (/api/chat, HTTP %d) at this address", Status );
+			Log( std::string( b ) + ", using /chat/completions" );
+		}
+	}
+
+	//2./3. OpenAI-compatible API
+	std::string Url = Base + "/chat/completions";
+	for (int Attempt = 0; Attempt < 3; Attempt++)
+	{
+		bool ThinkOff = Local && !NoThinkFields;
+		std::string Body = LlmCore_BuildRequest( S.Model, System, Question, !NoJsonMode, MaxTokens, 0.2, ThinkOff );
 		int Status = 0;
 		std::string Response;
 		if (!HttpPost( Url, S.ApiKey, Body, &Status, &Response, Error ))
@@ -480,30 +588,19 @@ static bool AskModel( const LlmSettings& S, const std::string& System, const std
 			return LlmCore_ExtractContent( Response, Content, Error, Tokens );
 		}
 		std::string Detail = LlmCore_ErrorText( Response );
-		if (Status == 400 && !NoJsonMode && Detail.find( "response_format" ) != std::string::npos)
+		if (( Status == 400 || Status == 422 ) && !NoJsonMode && Contains( Detail, "response_format" ))
 		{//The server does not know the JSON mode: ask again without it
 			NoJsonMode = true;
+			Log( "server refused response_format, asking without it" );
 			continue;
 		}
-		char b[48];
-		sprintf( b, "server answered HTTP %d", Status );
-		*Error = b;
-		if (Status == 401 || Status == 403)
-		{
-			*Error += " (API key missing or not valid)";
+		if (( Status == 400 || Status == 422 ) && ThinkOff)
+		{//The server refuses the extra fields: ask again without them
+			NoThinkFields = true;
+			Log( "server refused think/reasoning_effort, asking without them: " + Detail );
+			continue;
 		}
-		else if (Status == 404)
-		{
-			*Error += " (check server URL and model name)";
-		}
-		else if (Status == 429)
-		{
-			*Error += " (rate limit or no credit left)";
-		}
-		if (!Detail.empty())
-		{
-			*Error += ": " + Detail;
-		}
+		*Error = HttpErrorText( Status, Detail );
 		return false;
 	}
 	*Error = "server refused the request";
@@ -761,12 +858,15 @@ void LlmSettings_Apply( const LlmSettings* S )
 	if (LockReady)
 	{
 		EnterCriticalSection( &Lock );
-		bool ServerChanged = strcmp( Shared.BaseUrl, LLMSET.BaseUrl ) != 0;
+		bool ServerChanged = strcmp( Shared.BaseUrl, LLMSET.BaseUrl ) != 0 || Shared.Provider != LLMSET.Provider;
 		Shared = LLMSET;
 		LeaveCriticalSection( &Lock );
 		if (ServerChanged)
-		{
+		{//Learn again what the server understands
 			NoJsonMode = false;
+			NoNativeOllama = false;
+			NoThinkFields = false;
+			UsedNativeLogged = false;
 		}
 		SetEvent( WakeEvent );
 	}

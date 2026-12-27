@@ -44,6 +44,17 @@ Daraus entstehen die bekannten Schwächen:
   stärkeren Stellung an und schließen sich größeren an. Das ändert das
   Verhalten am stärksten. Wird die KI dadurch zu passiv, diesen einen Commit
   zurücknehmen.
+- **Untätige Truppen vor Kasernen** (ab 1.42-ai8):
+  - Armeen, deren Soldaten alle gefallen sind, werden freigegeben. Vorher
+    belegten sie ihren Platz für immer; nach 128 solcher Armeen entstand im
+    ganzen Spiel keine neue mehr, und alles Neue blieb vor den Kasernen stehen.
+  - Pro Durchlauf entstehen bis zu 10 Armeen statt höchstens einer.
+  - Erreicht keine einzelne Truppenart ihre Mindestzahl (z. B. 36 Pikeniere),
+    die Gesamtzahl aber schon, wird aus dem gemischten Haufen eine Armee.
+  - Verwaiste und doppelte Einträge in der Armeeliste werden entfernt;
+    Zusammenführungen übergehen aufgelöste Armeen.
+  - Sehr große Haufen (über 1024 bzw. 2048 Einheiten) überschreiben keinen
+    Speicher mehr.
 
 ### 2. Wirtschaft (`Economy.cpp`, nur Zufallskarten)
 

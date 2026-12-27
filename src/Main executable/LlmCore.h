@@ -60,9 +60,19 @@ const char* LlmCore_SystemPrompt();
 //number of computer players the model has to advise.
 std::string LlmCore_BuildQuestion( const LlmState& S, int* NAdvise );
 
-//Body of a POST to <base_url>/chat/completions (OpenAI-compatible)
+//Body of a POST to <base_url>/chat/completions (OpenAI-compatible).
+//ThinkOff adds "think": false and "reasoning_effort": "none", which local
+//servers (Ollama, LiteLLM, ...) use to skip the thinking phase.
 std::string LlmCore_BuildRequest( const std::string& Model, const std::string& System,
+	const std::string& User, bool JsonMode, int MaxTokens, double Temperature, bool ThinkOff = false );
+
+//Body of a POST to Ollama's own API <server>/api/chat, with thinking off
+std::string LlmCore_BuildOllamaRequest( const std::string& Model, const std::string& System,
 	const std::string& User, bool JsonMode, int MaxTokens, double Temperature );
+
+//Like LlmCore_ExtractContent, for an answer of Ollama's /api/chat
+bool LlmCore_ExtractOllamaContent( const std::string& Body, std::string* Content, std::string* Error,
+	int* Tokens = 0 );
 
 //Takes choices[0].message.content out of a successful answer. *Tokens (may
 //be null) receives the tokens the server counted for the request (usage),

@@ -2857,6 +2857,105 @@ int GetBMIndex( OneObject* OB )
 void EraseBrigade( Brigade* BR );
 void MakeStandGround( Brigade* BR );
 void CalculateFreeUnits( AI_Army* AIR );
+//------------------- AI fixes: army bookkeeping -------------------------//
+extern byte ArmType[34];
+
+//True if at least one unit of the army is alive
+static bool AI_ArmyHasLiveUnits( AI_Army* AR )
+{
+	for ( int b = 0; b < AR->NExBrigs; b++ )
+	{
+		Brigade* BR = AR->ExBrigs[b].Brig;
+		if ( !BR )
+		{
+			continue;
+		}
+		for ( int j = 0; j < BR->NMemb; j++ )
+		{
+			word MID = BR->Memb[j];
+			if ( MID == 0xFFFF )
+			{
+				continue;
+			}
+			OneObject* OB = Group[MID];
+			if ( OB && OB->Serial == BR->MembSN[j] && !OB->Sdoxlo )
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+//Removes armies that are no longer enabled, and duplicates, from DefArms
+static void AI_PurgeDefArms( City* CT )
+{
+	int n = 0;
+	for ( int i = 0; i < CT->NDefArms; i++ )
+	{
+		word id = CT->DefArms[i];
+		if ( id >= MaxArm || !CT->ARMS[id].Enabled )
+		{
+			continue;
+		}
+		bool dup = false;
+		for ( int k = 0; k < n; k++ )
+		{
+			if ( CT->DefArms[k] == id )
+			{
+				dup = true;
+			}
+		}
+		if ( !dup )
+		{
+			CT->DefArms[n++] = id;
+		}
+	}
+	CT->NDefArms = n;
+}
+
+//Frees an army slot and its brigades
+static void AI_FreeArmy( City* CT, int id )
+{
+	AI_Army* AR = CT->ARMS + id;
+	AR->ClearAOrders();
+	AR->ClearArmy();
+	AR->Enabled = false;
+	AI_PurgeDefArms( CT );
+}
+
+//Is a brigade free? (unlike GetFreeBrigade, this changes nothing)
+static bool AI_HasFreeBrigade( City* CT )
+{
+	for ( int i = 0; i < MaxBrig - 9; i++ )
+	{
+		if ( !CT->Brigs[i].Enabled )
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+//Number of units in BR that can serve in an army
+static int AI_CountArmyUnits( Brigade* BR )
+{
+	int Count = 0;
+	for ( int i = 0; i < BR->NMemb; i++ )
+	{
+		word MID = BR->Memb[i];
+		if ( MID != 0xFFFF )
+		{
+			OneObject* OB = Group[MID];
+			if ( OB && ArmType[OB->Usage] != 0xFF )
+			{
+				Count++;
+			}
+		}
+	}
+	return Count;
+}
+
 void City::ExecuteBrigades()
 {
 	//assert(Nat);
@@ -2922,6 +3021,12 @@ void City::ExecuteBrigades()
 	for ( int i = 0; i < MaxArm; i++ )
 	{
 		AI_Army* AR = ARMS + i;
+		if ( AR->Enabled && !AI_ArmyHasLiveUnits( AR ) )
+		{//AI fix: dead (or never filled) armies were never freed and used up
+			//all 128 army slots, after which no new army could be formed
+			AI_FreeArmy( this, i );
+			continue;
+		}
 		if ( AR->Enabled )
 		{
 			if ( AR->AOrder&&AR->AOrder->ALink )
@@ -3999,6 +4104,10 @@ void AI_Army::CreateMinimalArmyFromBrigade( Brigade* BR, int Type )
 {
 	int N = BR->NMemb;
 	word IDS[2048];
+	if ( N > 2048 )
+	{//AI fix: a crowd larger than the buffer overflowed the stack
+		N = 2048;
+	}
 	memcpy( IDS, BR->Memb, N << 1 );
 	word BriInd[MaxBT];
 	memset( BriInd, 0xFF, MaxBT << 1 );
@@ -4099,6 +4208,10 @@ void AI_Army::AddBrigade( Brigade* BR )
 	};
 	int N = BR->NMemb;
 	word IDS[1024];
+	if ( N > 1024 )
+	{//AI fix: the rest stays in BR for the next army
+		N = 1024;
+	}
 	memcpy( IDS, BR->Memb, N << 1 );
 	word BriInd[MaxBT];
 	memset( BriInd, 0xFF, MaxBT << 1 );
@@ -4821,7 +4934,8 @@ void ArmyMakeBattleLink( AI_Army* ARM )
 		{
 			AI_Army* AIAR = CT->ARMS + Amid[i];
 			int Atop = AIAR->TopPos;
-			if ( ( ARM->Spec == AIAR->Spec ) && ( !AIAR->SpecialOrder ) && Atop >= 0 && Atop < NAreas&&AIAR != ARM )
+			//AI fix: skip disabled armies left in DefArms
+			if ( AIAR->Enabled && ( ARM->Spec == AIAR->Spec ) && ( !AIAR->SpecialOrder ) && Atop >= 0 && Atop < NAreas&&AIAR != ARM )
 			{
 				if ( Atop == MyTop || MotionLinks[MTPM + Atop] == Atop )
 				{
@@ -4951,7 +5065,7 @@ void ArmyMakeBattleLink( AI_Army* ARM )
 			AI_Army* AIAR = CT->ARMS + Amid[i];
 			int AIX = AIAR->x >> 8;
 			int AIY = AIAR->y >> 8;
-			if ( AIAR->TopPos >= 0 && AIAR->TopPos < NAreas && ( AIX != MyX || AIY != MyY ) )
+			if ( AIAR->Enabled && AIAR->TopPos >= 0 && AIAR->TopPos < NAreas && ( AIX != MyX || AIY != MyY ) )
 			{
 				int dst = Norma( AIX - MaxForceX, AIY - MaxForceY );
 				int topdst = LinksDist[int( AIAR->TopPos )*NAreas + MyTop];
@@ -5142,7 +5256,8 @@ void ArmyMakeDiversiaLink( AI_Army* ARM )
 		{
 			AI_Army* AIAR = CT->ARMS + Amid[i];
 			int Atop = AIAR->TopPos;
-			if ( ( ARM->Spec == AIAR->Spec ) && ( !AIAR->SpecialOrder ) && Atop >= 0 && Atop < NAreas&&AIAR != ARM )
+			//AI fix: skip disabled armies left in DefArms
+			if ( AIAR->Enabled && ( ARM->Spec == AIAR->Spec ) && ( !AIAR->SpecialOrder ) && Atop >= 0 && Atop < NAreas&&AIAR != ARM )
 			{
 				if ( Atop == MyTop || MotionLinks[MyTop*NAreas + Atop] == Atop )
 				{
@@ -6192,25 +6307,60 @@ void SmartGamer( City* CT )
 	//assert(CT->NI==1);
 	if ( CT->AI_LAND_BATTLE )
 	{
-		int AType = CheckMinArmyCreationAbility( &CT->Agressors );
-		if ( AType != -1 )
+		//AI fix: drop disabled and duplicate army IDs from DefArms
+		AI_PurgeDefArms( CT );
+		//AI fix: form as many armies as the waiting units allow, not just one
+		//per call, and also form a mixed army when no single unit type reaches
+		//its minimum (a crowd of 100 pikemen and 45 each of musketeers,
+		//dragoons and hussars used to wait forever)
+		for ( int Made = 0; Made < MaxBT; Made++ )
 		{
-			int Aind = CT->GetFreeArmy();
-			if ( Aind != -1 )
+			if ( !AI_HasFreeBrigade( CT ) )
 			{
-				if ( CT->NDefArms >= CT->MaxDefArms )
+				break;
+			}
+			int AType = CheckMinArmyCreationAbility( &CT->Agressors );
+			bool Mixed = false;
+			if ( AType == -1 )
+			{
+				if ( !CT->DefenceStage
+					&& AI_CountArmyUnits( &CT->Agressors ) >= BriMin[0] * AID_ArmySizeFactor( CT->NI ) )
 				{
-					CT->MaxDefArms += 64;
-					CT->DefArms = (word*) realloc( CT->DefArms, CT->MaxDefArms << 1 );
-				};
-				CT->DefArms[CT->NDefArms] = Aind;
-				CT->NDefArms++;
-				AI_Army* ARM = CT->ARMS + Aind;
-				ARM->Enabled = true;
-				ARM->CreateMinimalArmyFromBrigade( &CT->Agressors, AType );
-				ARM->Parad();
-				ARM->MakeBattle();
+					Mixed = true;
+				}
+				else
+				{
+					break;
+				}
+			}
+			int Aind = CT->GetFreeArmy();
+			if ( Aind == -1 )
+			{
+				break;
+			}
+			if ( CT->NDefArms >= CT->MaxDefArms )
+			{
+				CT->MaxDefArms += 64;
+				CT->DefArms = (word*) realloc( CT->DefArms, CT->MaxDefArms << 1 );
 			};
+			CT->DefArms[CT->NDefArms] = Aind;
+			CT->NDefArms++;
+			AI_Army* ARM = CT->ARMS + Aind;
+			ARM->Enabled = true;
+			if ( Mixed )
+			{
+				ARM->AddBrigade( &CT->Agressors );
+			}
+			else
+			{
+				ARM->CreateMinimalArmyFromBrigade( &CT->Agressors, AType );
+			}
+			ARM->Parad();
+			ARM->MakeBattle();
+			if ( Mixed )
+			{
+				break;
+			}
 		};
 		//--------------Settlers---------------
 		AType = CheckSuperMinArmyCreationAbility( &CT->Settlers );

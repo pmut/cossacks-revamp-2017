@@ -399,12 +399,18 @@ const char* LlmCore_SystemPrompt()
 		"2 = attack. Use 1 when many enemy units are near the town and the own army is "
 		"smaller. Do not keep a player on 1 for long without need.\n"
 		"- target: nation number of the enemy to attack first, or null for the nearest "
-		"enemy. Only nations on another team are valid. Prefer the weakest enemy, or "
-		"the one that allies of this player already attack, so that allies strike "
-		"together.\n"
+		"enemy. Only nations on another team are valid. All computer players form one "
+		"side against the human players (computer: false): give every computer player "
+		"the same human player as target, so that they strike together, preferably the "
+		"weakest or nearest human. Choose another computer player as target only when "
+		"no human player is left on the map.\n"
 		"- armysize: 1..4. Armies wait until they are this many times the usual size "
 		"before they march. Use 1 early, 2 or 3 against a strong defender with many "
 		"towers or a large army, so that the player stops sending small groups to die.\n"
+		"\n"
+		"Coordinate the computer players: they should attack at the same time (all "
+		"stance 2 when they are ready, armysize 1 or 2 then) rather than one after "
+		"another.\n"
 		"\n"
 		"Facts about the state you receive: two nations are allies if their team_mask "
 		"values share a bit. peace_time_left > 0 means nobody may attack yet: use the "
@@ -471,7 +477,7 @@ std::string LlmCore_BuildQuestion( const LlmState& S, int* NAdvise )
 }
 
 std::string LlmCore_BuildRequest( const std::string& Model, const std::string& System,
-	const std::string& User, bool JsonMode, int MaxTokens, double Temperature )
+	const std::string& User, bool JsonMode, int MaxTokens, double Temperature, bool ThinkOff )
 {
 	std::string R = "{\"model\":";
 	JsonString( R, Model );
@@ -487,8 +493,86 @@ std::string LlmCore_BuildRequest( const std::string& Model, const std::string& S
 	{
 		R += ",\"response_format\":{\"type\":\"json_object\"}";
 	}
+	if (ThinkOff)
+	{
+		R += ",\"think\":false,\"reasoning_effort\":\"none\"";
+	}
 	R += "}";
 	return R;
+}
+
+std::string LlmCore_BuildOllamaRequest( const std::string& Model, const std::string& System,
+	const std::string& User, bool JsonMode, int MaxTokens, double Temperature )
+{
+	std::string R = "{\"model\":";
+	JsonString( R, Model );
+	R += ",\"messages\":[{\"role\":\"system\",\"content\":";
+	JsonString( R, System );
+	R += "},{\"role\":\"user\",\"content\":";
+	JsonString( R, User );
+	R += "}],\"stream\":false,\"think\":false";
+	if (JsonMode)
+	{
+		R += ",\"format\":\"json\"";
+	}
+	//num_ctx: Ollama's default context can be too small for question + answer
+	char b[128];
+	sprintf( b, ",\"options\":{\"temperature\":%.2f,\"num_predict\":%d,\"num_ctx\":8192}}", Temperature, MaxTokens );
+	R += b;
+	return R;
+}
+
+bool LlmCore_ExtractOllamaContent( const std::string& Body, std::string* Content, std::string* Error,
+	int* Tokens )
+{
+	if (Tokens)
+	{
+		*Tokens = -1;
+	}
+	JVal Root;
+	if (!ParseJson( Body, Root ))
+	{
+		*Error = "the server's answer is not JSON";
+		return false;
+	}
+	int In, Out;
+	if (Tokens && AsInt( Root.Get( "prompt_eval_count" ), &In ) && AsInt( Root.Get( "eval_count" ), &Out ))
+	{
+		*Tokens = In + Out;
+	}
+	const JVal* Msg = Root.Get( "message" );
+	const JVal* Text = Msg ? Msg->Get( "content" ) : 0;
+	const JVal* Done = Root.Get( "done_reason" );
+	Content->clear();
+	if (Text && Text->T == JVal::Str)
+	{
+		*Content = Text->S;
+	}
+	if (Content->find( '{' ) == std::string::npos && Msg)
+	{
+		const JVal* Th = Msg->Get( "thinking" );
+		if (Th && Th->T == JVal::Str && Th->S.find( '{' ) != std::string::npos)
+		{
+			*Content = Th->S;
+		}
+	}
+	if (Content->find( '{' ) == std::string::npos)
+	{
+		if (Done && Done->T == JVal::Str && Done->S == "length")
+		{
+			*Error = "the model used up all tokens while thinking, before it answered";
+		}
+		else if (!Msg)
+		{
+			*Error = "the server's answer has no message";
+		}
+		else
+		{
+			*Error = "no JSON object in the model's answer";
+		}
+		return false;
+	}
+	return true;
 }
 
 bool LlmCore_ExtractContent( const std::string& Body, std::string* Content, std::string* Error,

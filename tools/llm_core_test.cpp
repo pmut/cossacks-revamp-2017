@@ -116,6 +116,19 @@ int main()
 		!LlmCore_ExtractContent( "{\"choices\":[{\"message\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}",
 			&Content, &Error, &Tokens ) && Error == "no JSON object in the model's answer" );
 
+	//--- Ollama's own API ---
+	std::string OR = LlmCore_BuildOllamaRequest( "qwen3:14b", "sys", "user", true, 4000, 0.2 );
+	Check( "ollama request: thinking off, JSON format, limits", OR.find( "\"think\":false" ) != std::string::npos
+		&& OR.find( "\"format\":\"json\"" ) != std::string::npos && OR.find( "\"num_predict\":4000" ) != std::string::npos );
+	Check( "openai request with think off", LlmCore_BuildRequest( "m", "s", "u", false, 10, 0.2, true ).find( "\"think\":false" ) != std::string::npos );
+	Check( "ollama answer is read", LlmCore_ExtractOllamaContent(
+		"{\"model\":\"qwen3:14b\",\"message\":{\"role\":\"assistant\",\"content\":\"{\\\"orders\\\": []}\"},\"done\":true,\"done_reason\":\"stop\",\"prompt_eval_count\":1000,\"eval_count\":120}",
+		&Content, &Error, &Tokens ) && Content == "{\"orders\": []}" && Tokens == 1120 );
+	Check( "ollama: out of tokens reported", !LlmCore_ExtractOllamaContent(
+		"{\"message\":{\"content\":\"\",\"thinking\":\"hmm\"},\"done_reason\":\"length\",\"prompt_eval_count\":1000,\"eval_count\":4000}",
+		&Content, &Error, &Tokens ) && Error.find( "thinking" ) != std::string::npos && Tokens == 5000 );
+	Check( "prompt asks computers to team up against humans", std::string( LlmCore_SystemPrompt() ).find( "against the human players" ) != std::string::npos );
+
 	//--- broken answers ---
 	Check( "no JSON in the text", LlmCore_ParseOrders( "I think they should attack.", S, D, 8, 0, &Error ) == -1 );
 	Check( "no orders list", LlmCore_ParseOrders( "{\"answer\": 1}", S, D, 8, 0, &Error ) == -1 );

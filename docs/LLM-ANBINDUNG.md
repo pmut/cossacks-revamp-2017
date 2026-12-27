@@ -55,12 +55,18 @@ und Modell `qwen3:14b` sind voreingestellt, API Key bleibt leer.
   `OLLAMA_HOST=0.0.0.0`), und die Firewall muss Port 11434 durchlassen.
 - **Proxy mit Token vor Ollama:** Provider **Custom server**, Adresse des
   Proxys als Server-URL, Token als API Key.
-- **Denkmodus:** Bei Modellen, deren Name mit `qwen3` beginnt, hängt das Spiel
-  `/no_think` an die Frage an. Manche Ollama-Versionen ignorieren das; dann
-  denkt das Modell vor jeder Antwort lange nach (auf einer P40 schnell 30–90 s).
-  Das Spiel lässt bis zu 4000 Token Antwort und 3 Minuten Zeit zu und sucht das
-  JSON notfalls auch im Denktext. Schneller und ohne Denkphase sind
-  Instruct-Modelle wie `qwen2.5:14b-instruct`.
+- **Denkmodus abgeschaltet:** Mit Provider **Ollama (local)** fragt das Spiel
+  zuerst über Ollamas eigene Schnittstelle (`/api/chat`) mit `think: false`
+  und erzwungenem JSON. Denkende Modelle wie `qwen3:14b` antworten so in
+  Sekunden statt Minuten. Steht ein Proxy vor Ollama, der `/api/chat` nicht
+  kennt, fällt das Spiel automatisch auf `/chat/completions` zurück und schickt
+  dort `think: false` und `reasoning_effort: none` mit; lehnt der Server diese
+  Felder ab, lässt es sie weg. Welcher Weg benutzt wird, steht im Protokoll
+  („using Ollama API /api/chat with thinking off“). Mit Provider
+  **Custom server** wird nur der zweite Weg versucht.
+- Zusätzlich hängt das Spiel bei Modellen, deren Name mit `qwen3` beginnt,
+  `/no_think` an die Frage an. Als Rückfall sind bis zu 4000 Token Antwort und
+  3 Minuten Zeit erlaubt, und das JSON wird notfalls auch im Denktext gesucht.
 
 ### B) Externer Anbieter mit Bearer-Token
 
@@ -251,6 +257,14 @@ und den Zustand als JSON. Die Einweisung
 erklärt die vier Stellschrauben und gibt Faustregeln, etwa: verteidigen, wenn
 viele Feinde nahe der Stadt stehen; schwächsten Gegner bevorzugen oder den,
 den Verbündete schon angreifen; größere Armeen gegen starke Verteidiger.
+
+Die Einweisung legt fest, dass alle Computerspieler **eine Seite gegen die
+menschlichen Spieler** bilden: Sie bekommen denselben menschlichen Gegner als
+Ziel und sollen gleichzeitig angreifen. Einen anderen Computerspieler wählt
+das Modell nur, wenn kein Mensch mehr auf der Karte ist. Die Bündnisse im
+Spiel selbst ändert das nicht: Sind die Computer laut Spieleinstellung nicht
+verbündet, kämpfen ihre Truppen weiter gegeneinander, wenn sie sich begegnen.
+Wer sie wirklich als Team will, stellt sie im Spielmenü in dasselbe Team.
 
 Erwartete Antwort:
 
