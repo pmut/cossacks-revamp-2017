@@ -53,8 +53,11 @@ std::string LlmCore_BuildQuestion( const LlmState& S, int* NAdvise );
 std::string LlmCore_BuildRequest( const std::string& Model, const std::string& System,
 	const std::string& User, bool JsonMode, int MaxTokens, double Temperature );
 
-//Takes choices[0].message.content out of a successful answer
-bool LlmCore_ExtractContent( const std::string& Body, std::string* Content, std::string* Error );
+//Takes choices[0].message.content out of a successful answer. *Tokens (may
+//be null) receives the tokens the server counted for the request (usage),
+//or -1 if the server did not say.
+bool LlmCore_ExtractContent( const std::string& Body, std::string* Content, std::string* Error,
+	int* Tokens = 0 );
 
 //Takes error.message (or the start of the body) out of a failed answer
 std::string LlmCore_ErrorText( const std::string& Body );

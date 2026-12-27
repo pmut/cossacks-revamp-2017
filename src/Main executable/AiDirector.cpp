@@ -367,6 +367,7 @@ static const DWORD kBridgePeriod = 3000;
 static DWORD BridgeLastTime = 0;
 static int BridgeLastTmtmt = -1;
 static unsigned int BridgeSession = 0;
+static int BridgeChanges = 0; //directives changed by the model in this game
 
 static void AiBridge_CollectNation( byte NI, LlmNation* Out )
 {
@@ -512,6 +513,7 @@ void AiBridge_Process()
 	if (BridgeLastTmtmt < 0 || tmtmt < BridgeLastTmtmt)
 	{//First call, or the game clock went back: a new game was started or loaded
 		BridgeSession++;
+		BridgeChanges = 0;
 	}
 	BridgeLastTmtmt = tmtmt;
 
@@ -536,6 +538,7 @@ void AiBridge_Process()
 			if (Value != Current && Value >= 0 && Value <= AID_MaxValue[p])
 			{
 				CmdAiDirective( byte( NI ), byte( p ), Value );
+				BridgeChanges++;
 			}
 		}
 	}
@@ -553,4 +556,42 @@ void AiBridge_Process()
 		}
 	}
 	LlmAdvisor_PostState( S, BridgeSession, SCENINF.hLib != NULL, !NOPAUSE );
+}
+
+//Text for the line under the resource bar (Nature.cpp, ShowRMap). Returns
+//false when nothing is to be shown: adviser off, replay, or a mission.
+bool AiBridge_HudText( char* Buf, int Len )
+{
+	if (PlayGameMode || !LlmAdvisor_Enabled() || SCENINF.hLib || BridgeLastTmtmt < 0)
+	{
+		return false;
+	}
+	LlmStats St;
+	LlmAdvisor_GetStats( BridgeSession, &St );
+
+	char Tok[32];
+	if (!St.TokensKnown)
+	{
+		strcpy( Tok, St.Answers || St.Failures ? "tokens: n/a" : "0 tokens" );
+	}
+	else if (St.Tokens < 1000)
+	{
+		sprintf( Tok, "%d tokens", int( St.Tokens ) );
+	}
+	else if (St.Tokens < 1000000)
+	{
+		sprintf( Tok, "%.1fk tokens", St.Tokens / 1000.0 );
+	}
+	else
+	{
+		sprintf( Tok, "%.2fM tokens", St.Tokens / 1000000.0 );
+	}
+	_snprintf( Buf, Len - 1, "LLM: %d answer%s | %d change%s | %s%s%s",
+		St.Answers, St.Answers == 1 ? "" : "s",
+		BridgeChanges, BridgeChanges == 1 ? "" : "s",
+		Tok,
+		St.Busy ? " | asking..." : "",
+		!St.Busy && St.LastFailed ? " | error" : "" );
+	Buf[Len - 1] = 0;
+	return true;
 }

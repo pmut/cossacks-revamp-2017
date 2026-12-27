@@ -27,5 +27,6 @@ int AID_PreferredEnemy( byte NI );
 bool AID_GetTownCenter( byte NI, int* x, int* y );
 
 void AiBridge_Process();
+bool AiBridge_HudText( char* Buf, int Len );
 
 #endif

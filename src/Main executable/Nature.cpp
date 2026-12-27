@@ -561,6 +561,7 @@ bool AddUnitsToCash( byte NI, word ID );
 void ClearUniCash();
 void GetCorrectMoney( byte NI, int* MONEY );
 extern byte PlayGameMode;
+bool AiBridge_HudText( char* Buf, int Len );
 void ShowRMap()
 {
 	if (PlayGameMode == 1)return;
@@ -585,6 +586,16 @@ void ShowRMap()
 		sprintf( gg, "%d", MON[i] );
 		ShowString( x0 + xit[i] - GetRLCStrWidth( gg, &SmallWhiteFont ), 3 + 1, gg, &SmallWhiteFont );
 	};
+
+	//LLM adviser: what it did in this game, centred under the resource bar
+	char ai[128];
+	if (AiBridge_HudText( ai, sizeof( ai ) ))
+	{
+		int ax = ( RealLx - GetRLCStrWidth( ai, &SmallWhiteFont ) ) >> 1;
+		int ay = GPS.GetGPHeight( BordGP, 16 ) + 3;
+		ShowString( ax + 1, ay + 1, ai, &SmallBlackFont );
+		ShowString( ax, ay, ai, &SmallYellowFont );
+	}
 	return;
 };
 

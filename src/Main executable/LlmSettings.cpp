@@ -94,6 +94,8 @@ static LlmDecision Decisions[LLM_MAX_NATIONS];
 static int NDecisions = 0;
 static unsigned int DecisionSession = 0;
 static std::string StatusLine;
+static LlmStats Stats;
+static unsigned int StatsSession = 0;
 //------------------------------------------------------------------------
 
 static HANDLE Thread = NULL;
@@ -436,7 +438,7 @@ static bool HttpPost( const std::string& Url, const std::string& Key, const std:
 
 //Asks the model once. Returns false and fills *Error on any failure.
 static bool AskModel( const LlmSettings& S, const std::string& System, const std::string& User,
-	int MaxTokens, std::string* Content, double* Seconds, std::string* Error )
+	int MaxTokens, std::string* Content, double* Seconds, std::string* Error, int* Tokens = 0 )
 {
 	std::string Url = S.BaseUrl;
 	while (!Url.empty() && Url[Url.size() - 1] == '/')
@@ -474,7 +476,7 @@ static bool AskModel( const LlmSettings& S, const std::string& System, const std
 		if (Status == 200)
 		{
 			*Seconds = ( GetTickCount() - Start ) / 1000.0;
-			return LlmCore_ExtractContent( Response, Content, Error );
+			return LlmCore_ExtractContent( Response, Content, Error, Tokens );
 		}
 		std::string Detail = LlmCore_ErrorText( Response );
 		if (Status == 400 && !NoJsonMode && Detail.find( "response_format" ) != std::string::npos)
@@ -597,19 +599,59 @@ static DWORD WINAPI ThreadMain( LPVOID )
 				LastSession = Sess;
 				LastAsk = GetTickCount();
 				SetStatus( "Asking the model...", false );
+				EnterCriticalSection( &Lock );
+				if (StatsSession != Sess)
+				{//New game: counters start at zero
+					memset( &Stats, 0, sizeof( Stats ) );
+					StatsSession = Sess;
+				}
+				Stats.Busy = true;
+				LeaveCriticalSection( &Lock );
+
 				std::string Content, Error, Reasons;
 				double Seconds = 0;
-				if (!AskModel( S, LlmCore_SystemPrompt(), Question, kMaxTokens, &Content, &Seconds, &Error ))
+				int Tokens = -1;
+				bool Ok = AskModel( S, LlmCore_SystemPrompt(), Question, kMaxTokens, &Content, &Seconds, &Error, &Tokens );
+				EnterCriticalSection( &Lock );
+				Stats.Busy = false;
+				if (Tokens > 0)
+				{//Tokens cost money even when the answer is unusable
+					Stats.Tokens += Tokens;
+					Stats.TokensKnown = true;
+				}
+				LeaveCriticalSection( &Lock );
+				char TokenText[48] = "";
+				if (Tokens > 0)
 				{
+					sprintf( TokenText, ", %d tokens", Tokens );
+				}
+				if (!Ok)
+				{
+					EnterCriticalSection( &Lock );
+					Stats.Failures++;
+					Stats.LastFailed = true;
+					LeaveCriticalSection( &Lock );
 					SetStatus( Error, true );
 				}
 				else
 				{
 					LlmDecision D[LLM_MAX_NATIONS];
 					int N = LlmCore_ParseOrders( Content, St, D, LLM_MAX_NATIONS, &Reasons, &Error );
+					EnterCriticalSection( &Lock );
 					if (N < 0)
 					{
-						SetStatus( "unusable answer from the model: " + Error, true );
+						Stats.Failures++;
+						Stats.LastFailed = true;
+					}
+					else
+					{
+						Stats.Answers++;
+						Stats.LastFailed = false;
+					}
+					LeaveCriticalSection( &Lock );
+					if (N < 0)
+					{
+						SetStatus( "unusable answer from the model: " + Error + TokenText, true );
 						Log( "answer was: " + LlmCore_Printable( Content, 300 ) );
 					}
 					else
@@ -620,8 +662,8 @@ static DWORD WINAPI ThreadMain( LPVOID )
 						DecisionSession = Sess;
 						LeaveCriticalSection( &Lock );
 						Log( Reasons );
-						char b[96];
-						sprintf( b, "Model answered in %.1f s with orders for %d computer player(s).", Seconds, N );
+						char b[160];
+						sprintf( b, "Model answered in %.1f s with orders for %d computer player(s)%s.", Seconds, N, TokenText );
 						SetStatus( b, true );
 					}
 				}
@@ -763,4 +805,19 @@ int LlmAdvisor_TakeDecisions( unsigned int Sess, LlmDecision* Out, int MaxOut )
 	NDecisions = 0;
 	LeaveCriticalSection( &Lock );
 	return N;
+}
+
+void LlmAdvisor_GetStats( unsigned int Sess, LlmStats* Out )
+{
+	memset( Out, 0, sizeof( *Out ) );
+	if (!LockReady)
+	{
+		return;
+	}
+	EnterCriticalSection( &Lock );
+	if (StatsSession == Sess)
+	{
+		*Out = Stats;
+	}
+	LeaveCriticalSection( &Lock );
 }

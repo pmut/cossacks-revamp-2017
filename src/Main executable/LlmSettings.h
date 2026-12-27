@@ -49,4 +49,16 @@ void LlmAdvisor_PostState( const LlmState& S, unsigned int Session, bool Mission
 //Decisions of the model for this session that were not taken yet
 int LlmAdvisor_TakeDecisions( unsigned int Session, LlmDecision* Out, int MaxOut );
 
+//Counters of one game (session), for the line under the resource bar
+struct LlmStats
+{
+	int Answers;      //usable answers of the model
+	int Failures;     //requests that failed or gave no usable answer
+	double Tokens;    //tokens counted by the server
+	bool TokensKnown; //false if the server never reported its usage
+	bool Busy;        //a request is under way
+	bool LastFailed;  //the latest request failed
+};
+void LlmAdvisor_GetStats( unsigned int Session, LlmStats* Out );
+
 #endif

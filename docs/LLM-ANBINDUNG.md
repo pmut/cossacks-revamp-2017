@@ -89,12 +89,32 @@ der Nationen.
 
    ```
    21:40:12 nation 2: military 3, stance 0, target 1, armysize 2 -- rich, weakest enemy is 1
-   21:40:12 Model answered in 6.4 s with orders for 3 computer player(s).
+   21:40:12 Model answered in 6.4 s with orders for 3 computer player(s), 1830 tokens.
    ```
 
    Die Einstellungsseite ist nur im Hauptmenü erreichbar. Nach der Partie
    zeigt ihre Statuszeile die letzte Meldung, alle früheren stehen im
    Protokoll.
+
+### Anzeige im Spiel
+
+Ist der Berater eingeschaltet, steht während einer Partie auf einer
+Zufallskarte mittig unter der Ressourcenleiste eine Zeile wie
+
+```
+LLM: 12 answers | 31 changes | 18.4k tokens
+```
+
+| Teil | Bedeutung |
+|---|---|
+| answers | Brauchbare Antworten des Modells in dieser Partie |
+| changes | Stellschrauben, die das Modell tatsächlich geändert hat (Spielbefehle) |
+| tokens | Verbrauch laut Server (Frage + Antwort), Summe der Partie. `tokens: n/a`, wenn der Server keine Angabe macht |
+| `asking...` | Eine Anfrage läuft gerade |
+| `error` | Die letzte Anfrage ist fehlgeschlagen; Grund in `llm_adviser.log` |
+
+Die Zähler beginnen mit jeder neuen oder geladenen Partie bei null. Wie viele
+Token eine Partie kostet, steht zusätzlich nach jeder Antwort im Protokoll.
 
 ### Meldungen und ihre Bedeutung
 

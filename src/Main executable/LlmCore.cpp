@@ -491,8 +491,13 @@ std::string LlmCore_BuildRequest( const std::string& Model, const std::string& S
 	return R;
 }
 
-bool LlmCore_ExtractContent( const std::string& Body, std::string* Content, std::string* Error )
+bool LlmCore_ExtractContent( const std::string& Body, std::string* Content, std::string* Error,
+	int* Tokens )
 {
+	if (Tokens)
+	{
+		*Tokens = -1;
+	}
 	JVal Root;
 	if (!ParseJson( Body, Root ))
 	{
@@ -513,6 +518,19 @@ bool LlmCore_ExtractContent( const std::string& Body, std::string* Content, std:
 		return false;
 	}
 	*Content = Text->S;
+	const JVal* Usage = Root.Get( "usage" );
+	if (Tokens && Usage)
+	{
+		int Total, In, Out;
+		if (AsInt( Usage->Get( "total_tokens" ), &Total ))
+		{
+			*Tokens = Total;
+		}
+		else if (AsInt( Usage->Get( "prompt_tokens" ), &In ) && AsInt( Usage->Get( "completion_tokens" ), &Out ))
+		{
+			*Tokens = In + Out;
+		}
+	}
 	return true;
 }
 

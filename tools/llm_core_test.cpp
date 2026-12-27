@@ -93,6 +93,17 @@ int main()
 		&& D[1].Value[2] == 0 && D[1].Value[3] == 1 );
 	Check( "log is plain ASCII", Log.find( "near town ?ber" ) != std::string::npos );
 
+	//--- token usage ---
+	int Tokens = 0;
+	LlmCore_ExtractContent( "{\"choices\":[{\"message\":{\"content\":\"x\"}}],\"usage\":{\"prompt_tokens\":1200,\"completion_tokens\":80,\"total_tokens\":1280}}",
+		&Content, &Error, &Tokens );
+	Check( "tokens from total_tokens", Tokens == 1280 );
+	LlmCore_ExtractContent( "{\"choices\":[{\"message\":{\"content\":\"x\"}}],\"usage\":{\"prompt_tokens\":1200,\"completion_tokens\":80}}",
+		&Content, &Error, &Tokens );
+	Check( "tokens from prompt + completion", Tokens == 1280 );
+	LlmCore_ExtractContent( Body, &Content, &Error, &Tokens );
+	Check( "no usage: tokens unknown", Tokens == -1 );
+
 	//--- broken answers ---
 	Check( "no JSON in the text", LlmCore_ParseOrders( "I think they should attack.", S, D, 8, 0, &Error ) == -1 );
 	Check( "no orders list", LlmCore_ParseOrders( "{\"answer\": 1}", S, D, 8, 0, &Error ) == -1 );
