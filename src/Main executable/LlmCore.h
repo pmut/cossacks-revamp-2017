@@ -8,6 +8,11 @@
 
 #include <string>
 
+//Some game headers switch to #pragma pack(1) and never switch back. These
+//structures are shared between files that do and do not see that, so their
+//layout is fixed here; the static_asserts below catch any difference.
+#pragma pack(push, 8)
+
 #define LLM_MAX_NATIONS 8
 #define LLM_NDIRECTIVES 4 //same order as AID_* in AiDirector.h
 
@@ -42,6 +47,12 @@ struct LlmDecision
 	int Nation;
 	int Value[LLM_NDIRECTIVES]; //military 0-4, stance 0-2, target 0 or nation+1, armysize 1-4
 };
+
+#pragma pack(pop)
+
+static_assert( sizeof( LlmNation ) == 96, "LlmNation layout differs between source files" );
+static_assert( sizeof( LlmState ) == 12 + 96 * LLM_MAX_NATIONS, "LlmState layout differs between source files" );
+static_assert( sizeof( LlmDecision ) == 20, "LlmDecision layout differs between source files" );
 
 const char* LlmCore_SystemPrompt();
 

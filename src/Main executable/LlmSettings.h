@@ -6,6 +6,9 @@
 
 #include "LlmCore.h"
 
+//Fixed layout, see the note in LlmCore.h
+#pragma pack(push, 8)
+
 #define LLM_NPROVIDERS 5
 #define LLM_PROVIDER_CUSTOM 4
 #define LLM_NINTERVALS 6
@@ -59,6 +62,11 @@ struct LlmStats
 	bool Busy;        //a request is under way
 	bool LastFailed;  //the latest request failed
 };
+#pragma pack(pop)
+
+static_assert( sizeof( LlmSettings ) == 908, "LlmSettings layout differs between source files" );
+static_assert( sizeof( LlmStats ) == 24, "LlmStats layout differs between source files" );
+
 void LlmAdvisor_GetStats( unsigned int Session, LlmStats* Out );
 
 #endif
