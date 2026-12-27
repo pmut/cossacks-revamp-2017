@@ -51,6 +51,9 @@ int main()
 	S.Nations[1] = MakeNation( 2, true, 12, 45000, 120 ); //computer, allied with 3
 	S.Nations[2] = MakeNation( 3, true, 12, 800, 0 );     //computer, allied with 2
 	S.Nations[2].Difficulty = 0;                          //on easy: advised as well
+	S.Nations[1].EnemyShipsNearTown = 3;
+	S.Nations[1].BuildingsLost = 2;
+	S.Nations[1].UnderAttack = true;
 
 	//--- question ---
 	int NAdvise = 0;
@@ -59,6 +62,8 @@ int main()
 	Check( "two computer players to advise", NAdvise == 2 );
 	Check( "advise list in the question", Q.find( "\"computer_players_to_advise\":[2,3]" ) != std::string::npos );
 	Check( "resources in the question", Q.find( "\"gold\":45000" ) != std::string::npos );
+	Check( "threat in the question", Q.find( "\"enemy_ships_near_town\":3,\"buildings_lost_recently\":2,\"under_attack\":true" ) != std::string::npos );
+	Check( "prompt: defend first", std::string( LlmCore_SystemPrompt() ).find( "DEFEND FIRST" ) != std::string::npos );
 
 	//--- request body ---
 	std::string R = LlmCore_BuildRequest( "qwen3:14b", "line 1\n\"quoted\"", Q, true, 1000, 0.2 );

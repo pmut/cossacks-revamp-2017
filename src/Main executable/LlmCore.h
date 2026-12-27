@@ -30,6 +30,9 @@ struct LlmNation
 	int ArmyProducers;
 	bool Market;
 	int EnemyNearTown;
+	int EnemyShipsNearTown;
+	int BuildingsLost;  //buildings lost recently (mines shot by ships, raids, ...)
+	bool UnderAttack;   //the game itself treats the town as under attack
 	int Directive[LLM_NDIRECTIVES];
 };
 
@@ -50,8 +53,8 @@ struct LlmDecision
 
 #pragma pack(pop)
 
-static_assert( sizeof( LlmNation ) == 96, "LlmNation layout differs between source files" );
-static_assert( sizeof( LlmState ) == 12 + 96 * LLM_MAX_NATIONS, "LlmState layout differs between source files" );
+static_assert( sizeof( LlmNation ) == 108, "LlmNation layout differs between source files" );
+static_assert( sizeof( LlmState ) == 12 + 108 * LLM_MAX_NATIONS, "LlmState layout differs between source files" );
 static_assert( sizeof( LlmDecision ) == 20, "LlmDecision layout differs between source files" );
 
 const char* LlmCore_SystemPrompt();

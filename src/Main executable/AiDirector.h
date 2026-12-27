@@ -25,6 +25,9 @@ bool AID_DefenceStage( byte NI, bool ScriptValue );
 int AID_ArmySizeFactor( byte NI );
 int AID_PreferredEnemy( byte NI );
 bool AID_GetTownCenter( byte NI, int* x, int* y );
+int AID_EnemyNearTown( byte NI );
+bool AID_UnderAttack( byte NI );
+int AID_BuildingsLostRecently( byte NI );
 
 void AiBridge_Process();
 bool AiBridge_HudText( char* Buf, int Len );

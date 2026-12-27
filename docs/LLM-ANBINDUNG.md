@@ -202,6 +202,8 @@ Pro Nation mit Einheiten auf der Karte:
 - Einheiten: Bauern, Infanterie, Kavallerie, Artillerie, Schiffe
 - Gebäude: gesamt, Türme, Kasernen und Ställe, Markt vorhanden
 - Zahl der feindlichen Einheiten in Armeen nahe der eigenen Stadt
+- feindliche Schiffe vor der eigenen Stadt, kürzlich verlorene Gebäude und ob
+  das Spiel die Stadt als angegriffen ansieht
 - die aktuell gesetzten Stellschrauben
 
 Dazu die verbleibende Friedenszeit und der Spieltakt. Das Modell sieht damit
@@ -231,7 +233,11 @@ Das ist auch das Verhalten ohne LLM.
 **`stance` (Nr. 1), Werte 0–2.** 0 = wie im Skript. 1 = verteidigen: Neue
 Armeen entstehen schon aus kleinen Gruppen und bleiben in Stadtnähe, solange
 der Feind weiter weg ist. 2 = angreifen: Der Verteidigungsmodus wird
-abgeschaltet, auch wenn das Skript ihn setzt.
+abgeschaltet, auch wenn das Skript ihn setzt – **außer die Stadt wird
+angegriffen** (ab 1.42-ai9): Stehen mindestens 8 feindliche Einheiten in
+Stadtnähe oder hat der Computerspieler in den letzten 3000 Spieltakten ein
+Gebäude verloren (auch Minen, auch durch Schiffe), verteidigt er immer,
+gleich welche Haltung gesetzt ist. Diese Regel gilt auch ohne LLM.
 
 **`target` (Nr. 2), Werte 0–7.** 0 = nächstgelegener Feind (Original). 1–7 =
 Nation mit der Nummer Wert − 1 bevorzugen: Armeen suchen zuerst feindliche

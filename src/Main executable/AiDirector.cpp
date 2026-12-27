@@ -66,6 +66,9 @@ int AI_Directive[8][AID_COUNT];
 //Highest allowed value of every directive
 static const int AID_MaxValue[AID_COUNT] = { 4, 2, 7, 4 };
 
+static void AID_ResetThreat( byte NI );
+
+//New game or loaded game: every machine starts from the same state
 void AID_Reset( byte NI )
 {
 	if (NI < 8)
@@ -74,6 +77,7 @@ void AID_Reset( byte NI )
 		{
 			AI_Directive[NI][i] = 0;
 		}
+		AID_ResetThreat( NI );
 	}
 }
 
@@ -119,6 +123,118 @@ static bool AID_Active( byte NI )
 	return NATIONS[NI].AI_Enabled != 0;
 }
 
+//-------------------- Threat to the town (synchronized) --------------------
+//A computer player is "under attack" while enemy units stand near its town,
+//or for a while after it lost a building (a mine shot down from a ship, a
+//house burnt by raiders, ...). Only game state is used, so every machine in
+//a network game comes to the same result. The counters are not saved: after
+//loading, every machine starts from zero alike.
+
+static const int kAID_LossTicks = 3000;  //"recently" = this many game ticks
+static const int kAID_NearUnits = 8;     //enemy units near the town that count
+
+static int AID_LastBuildings[8];
+static int AID_LossTick[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+static int AID_LostRecently[8];
+static bool AID_Threat[8];               //result of the last AID_UpdateThreat
+static int AID_LastUpdate[8];
+
+static void AID_ResetThreat( byte NI )
+{
+	AID_LastBuildings[NI] = 0;
+	AID_LossTick[NI] = -1;
+	AID_LostRecently[NI] = 0;
+	AID_Threat[NI] = false;
+	AID_LastUpdate[NI] = 0;
+}
+
+static int AID_CountBuildings( byte NI )
+{
+	int Count = 0;
+	int N = NtNUnits[NI];
+	word* Units = NatList[NI];
+	for (int i = 0; i < N; i++)
+	{
+		word MID = Units[i];
+		if (MID == 0xFFFF)
+		{
+			continue;
+		}
+		OneObject* OB = Group[MID];
+		if (OB && OB->NNUM == NI && OB->NewBuilding && OB->Ready && !OB->Sdoxlo)
+		{
+			Count++;
+		}
+	}
+	return Count;
+}
+
+//Enemy units in armies near the town, as far as this side knows them
+int AID_EnemyNearTown( byte NI )
+{
+	int cx, cy;
+	if (NI > 6 || !AID_GetTownCenter( NI, &cx, &cy ))
+	{
+		return 0;
+	}
+	int Near = 0;
+	EnemyInfo* EIN = GNFO.EINF[NI];
+	if (EIN)
+	{
+		ArmyInfo* AINF = EIN->GAINF.AINF;
+		for (int i = 0; i < EIN->GAINF.NArmy; i++)
+		{
+			int ax = ( int( AINF[i].MinX ) + int( AINF[i].MaxX ) ) >> 1;
+			int ay = ( int( AINF[i].MinY ) + int( AINF[i].MaxY ) ) >> 1;
+			if (Norma( ax - cx, ay - cy ) < 12)
+			{
+				Near += AINF[i].N;
+			}
+		}
+	}
+	return Near;
+}
+
+//Updates the loss counters; called once per AI cycle of the nation
+static void AID_UpdateThreat( byte NI )
+{
+	if (NI > 6)
+	{
+		return;
+	}
+	if (AID_LossTick[NI] > tmtmt || tmtmt < AID_LastUpdate[NI])
+	{//The game clock went back: a new or loaded game
+		AID_LossTick[NI] = -1;
+		AID_LastBuildings[NI] = 0;
+		AID_LostRecently[NI] = 0;
+	}
+	AID_LastUpdate[NI] = tmtmt;
+	int Now = AID_CountBuildings( NI );
+	if (Now < AID_LastBuildings[NI])
+	{
+		AID_LostRecently[NI] += AID_LastBuildings[NI] - Now;
+		AID_LossTick[NI] = tmtmt;
+	}
+	AID_LastBuildings[NI] = Now;
+	if (AID_LossTick[NI] >= 0 && tmtmt - AID_LossTick[NI] > kAID_LossTicks)
+	{
+		AID_LossTick[NI] = -1;
+		AID_LostRecently[NI] = 0;
+	}
+	AID_Threat[NI] = AID_LossTick[NI] >= 0 || AID_EnemyNearTown( NI ) >= kAID_NearUnits;
+}
+
+int AID_BuildingsLostRecently( byte NI )
+{
+	return NI <= 6 ? AID_LostRecently[NI] : 0;
+}
+
+//Cheap: the value of the last AI cycle of the nation
+bool AID_UnderAttack( byte NI )
+{
+	return NI <= 6 && AID_Threat[NI];
+}
+
 //Multiplier (1..4) for the military wishes of the nation script.
 //Directive 0 = automatic: the richer the nation, the harder it is pushed.
 int AID_MilitaryFactor( byte NI )
@@ -136,6 +252,10 @@ int AID_MilitaryFactor( byte NI )
 	if (CITY[NI].Difficulty == 0)
 	{//Easy: no automatic push
 		return 1;
+	}
+	if (AID_UnderAttack( NI ))
+	{//Automatic: rebuild the army while the town is attacked
+		return 3;
 	}
 
 	//Automatic: the smallest of the six stocks decides
@@ -269,11 +389,18 @@ void AID_AdjustUpgradeWish( Nation* NT, int* CostPercent, int* Probability )
 }
 
 //Stance override. Returns the value DefenceStage should have.
+//Called once per AI cycle of the nation (Megapolis.cpp).
 bool AID_DefenceStage( byte NI, bool ScriptValue )
 {
 	if (!AID_Active( NI ))
 	{
 		return ScriptValue;
+	}
+	AID_UpdateThreat( NI );
+	if (AID_UnderAttack( NI ))
+	{//Safety net: a town under attack defends itself, whatever the stance.
+		//Before, stance 2 (attack) switched defence off even then.
+		return true;
 	}
 	switch (AI_Directive[NI][AID_STANCE])
 	{
@@ -451,18 +578,33 @@ static void AiBridge_CollectNation( byte NI, LlmNation* Out )
 	AID_GetTownCenter( NI, &cx, &cy );
 
 	//What this nation's side knows about enemy armies near its town
-	int EnemyNearTown = 0;
-	EnemyInfo* EIN = GNFO.EINF[NI];
-	if (EIN && cx >= 0)
+	int EnemyNearTown = AID_EnemyNearTown( NI );
+
+	//Enemy ships near the town (they shoot mines and buildings on the coast)
+	int EnemyShips = 0;
+	if (cx >= 0)
 	{
-		ArmyInfo* AINF = EIN->GAINF.AINF;
-		for (int i = 0; i < EIN->GAINF.NArmy; i++)
+		for (int e = 0; e < 7; e++)
 		{
-			int ax = ( int( AINF[i].MinX ) + int( AINF[i].MaxX ) ) >> 1;
-			int ay = ( int( AINF[i].MinY ) + int( AINF[i].MaxY ) ) >> 1;
-			if (Norma( ax - cx, ay - cy ) < 12)
+			if (e == NI || ( NATIONS[e].NMask & NT->NMask ))
 			{
-				EnemyNearTown += AINF[i].N;
+				continue;
+			}
+			int NE = NtNUnits[e];
+			word* EU = NatList[e];
+			for (int i = 0; i < NE; i++)
+			{
+				word MID = EU[i];
+				if (MID == 0xFFFF)
+				{
+					continue;
+				}
+				OneObject* OB = Group[MID];
+				if (OB && OB->NNUM == e && !OB->Sdoxlo && OB->newMons->LockType
+					&& Norma( ( OB->RealX >> 12 ) - cx, ( OB->RealY >> 12 ) - cy ) < 24)
+				{
+					EnemyShips++;
+				}
 			}
 		}
 	}
@@ -488,6 +630,9 @@ static void AiBridge_CollectNation( byte NI, LlmNation* Out )
 	Out->ArmyProducers = ArmyProducers;
 	Out->Market = Market;
 	Out->EnemyNearTown = EnemyNearTown;
+	Out->EnemyShipsNearTown = EnemyShips;
+	Out->BuildingsLost = AID_BuildingsLostRecently( NI );
+	Out->UnderAttack = Out->Computer && AID_UnderAttack( NI );
 	for (int i = 0; i < AID_COUNT; i++)
 	{
 		Out->Directive[i] = AI_Directive[NI][i];

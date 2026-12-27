@@ -396,8 +396,11 @@ const char* LlmCore_SystemPrompt()
 		"army is close to its town, or when it is clearly weaker than its enemies. "
 		"Lower it when one resource is almost empty.\n"
 		"- stance: 0 = as scripted, 1 = defend (armies stay near the town), "
-		"2 = attack. Use 1 when many enemy units are near the town and the own army is "
-		"smaller. Do not keep a player on 1 for long without need.\n"
+		"2 = attack. DEFEND FIRST: when under_attack is true, or enemy units or ships "
+		"are near the town, or buildings were lost recently, use stance 1 and "
+		"military 4 for that player until the threat is gone (the game forces "
+		"defence then anyway). Use stance 2 only for players whose own town is "
+		"safe.\n"
 		"- target: nation number of the enemy to attack first, or null for the nearest "
 		"enemy. Only nations on another team are valid. All computer players form one "
 		"side against the human players (computer: false): give every computer player "
@@ -410,7 +413,8 @@ const char* LlmCore_SystemPrompt()
 		"\n"
 		"Coordinate the computer players: they should attack at the same time (all "
 		"stance 2 when they are ready, armysize 1 or 2 then) rather than one after "
-		"another.\n"
+		"another. A player whose town is attacked defends; its allies may then "
+		"attack the attacker's home to draw his army back.\n"
 		"\n"
 		"Facts about the state you receive: two nations are allies if their team_mask "
 		"values share a bit. peace_time_left > 0 means nobody may attack yet: use the "
@@ -449,7 +453,11 @@ std::string LlmCore_BuildQuestion( const LlmState& S, int* NAdvise )
 		Append( Q, ",\"towers\":%d", N.Towers );
 		Append( Q, ",\"barracks_and_stables\":%d", N.ArmyProducers );
 		Q += N.Market ? ",\"market\":true}" : ",\"market\":false}";
-		Append( Q, ",\"enemy_units_near_town\":%d,\"current\":{", N.EnemyNearTown );
+		Append( Q, ",\"enemy_units_near_town\":%d", N.EnemyNearTown );
+		Append( Q, ",\"enemy_ships_near_town\":%d", N.EnemyShipsNearTown );
+		Append( Q, ",\"buildings_lost_recently\":%d", N.BuildingsLost );
+		Q += N.UnderAttack ? ",\"under_attack\":true" : ",\"under_attack\":false";
+		Q += ",\"current\":{";
 		for (int d = 0; d < LLM_NDIRECTIVES; d++)
 		{
 			Q += d ? ",\"" : "\"";

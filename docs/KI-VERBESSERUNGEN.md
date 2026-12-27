@@ -55,6 +55,11 @@ Daraus entstehen die bekannten Schwächen:
     Zusammenführungen übergehen aufgelöste Armeen.
   - Sehr große Haufen (über 1024 bzw. 2048 Einheiten) überschreiben keinen
     Speicher mehr.
+- **Verteidigung bei Angriff** (ab 1.42-ai9): Stehen Feinde in der Stadt oder
+  hat ein Computerspieler kürzlich Gebäude verloren, schaltet er zwingend in
+  den Verteidigungsmodus und baut (bei automatischem Militärwert) verstärkt
+  Truppen nach. Vorher konnte die Haltung „angreifen“ die Verteidigung auch
+  während eines Angriffs abschalten.
 
 ### 2. Wirtschaft (`Economy.cpp`, nur Zufallskarten)
 
