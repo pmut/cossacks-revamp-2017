@@ -132,12 +132,67 @@ static bool AID_Active( byte NI )
 
 static const int kAID_LossTicks = 3000;  //"recently" = this many game ticks
 static const int kAID_NearUnits = 8;     //enemy units near the town that count
+static const int kAID_NavalTicks = 6000; //naval mode lasts this long after the last sighting
+static const int kAID_ShipRange = 12;    //"near a building", in 256-pixel cells
+static const int kAID_EnemyFleet = 10;   //enemy ship force that starts naval mode anyway
+
+int GetShipForce( byte Usage );
+extern byte CannonState;
+
+//Is an enemy warship within range of one of the nation's buildings?
+static bool AID_EnemyShipsAtCoast( byte NI )
+{
+	Nation* NT = NATIONS + NI;
+	int NB = NtNUnits[NI];
+	word* Own = NatList[NI];
+	for (int e = 0; e < 7; e++)
+	{
+		if (e == NI || ( NATIONS[e].NMask & NT->NMask ))
+		{
+			continue;
+		}
+		int NE = NtNUnits[e];
+		word* EU = NatList[e];
+		for (int i = 0; i < NE; i++)
+		{
+			word SID = EU[i];
+			if (SID == 0xFFFF)
+			{
+				continue;
+			}
+			OneObject* SH = Group[SID];
+			if (!SH || SH->NNUM != e || SH->Sdoxlo || !SH->newMons->LockType
+				|| GetShipForce( SH->newMons->Usage ) <= 0)
+			{
+				continue;
+			}
+			int sx = SH->RealX >> 12;
+			int sy = SH->RealY >> 12;
+			for (int j = 0; j < NB; j++)
+			{
+				word BID = Own[j];
+				if (BID == 0xFFFF)
+				{
+					continue;
+				}
+				OneObject* OB = Group[BID];
+				if (OB && OB->NNUM == NI && OB->NewBuilding && !OB->Sdoxlo
+					&& Norma( ( OB->RealX >> 12 ) - sx, ( OB->RealY >> 12 ) - sy ) < kAID_ShipRange)
+				{
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
 
 static int AID_LastBuildings[8];
 static int AID_LossTick[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
 static int AID_LostRecently[8];
 static bool AID_Threat[8];               //result of the last AID_UpdateThreat
 static int AID_LastUpdate[8];
+static int AID_NavalTick[8] = { -1, -1, -1, -1, -1, -1, -1, -1 }; //last enemy warship near a building
 
 static void AID_ResetThreat( byte NI )
 {
@@ -146,6 +201,7 @@ static void AID_ResetThreat( byte NI )
 	AID_LostRecently[NI] = 0;
 	AID_Threat[NI] = false;
 	AID_LastUpdate[NI] = 0;
+	AID_NavalTick[NI] = -1;
 }
 
 static int AID_CountBuildings( byte NI )
@@ -222,6 +278,159 @@ static void AID_UpdateThreat( byte NI )
 		AID_LostRecently[NI] = 0;
 	}
 	AID_Threat[NI] = AID_LossTick[NI] >= 0 || AID_EnemyNearTown( NI ) >= kAID_NearUnits;
+
+	//Naval mode: enemy warships at the coast, or a sizeable enemy fleet
+	if (AID_EnemyShipsAtCoast( NI ))
+	{
+		AID_NavalTick[NI] = tmtmt;
+	}
+	if (AID_NavalTick[NI] >= 0 && tmtmt - AID_NavalTick[NI] > kAID_NavalTicks)
+	{
+		AID_NavalTick[NI] = -1;
+	}
+}
+
+bool AID_NavalMode( byte NI )
+{
+	if (NI > 6)
+	{
+		return false;
+	}
+	if (AID_NavalTick[NI] >= 0)
+	{
+		return true;
+	}
+	EnemyInfo* EIN = GNFO.EINF[NI];
+	return EIN && EIN->ShipsForce >= kAID_EnemyFleet;
+}
+
+//Adds a project to the city's wish list unless it is there already
+static int AID_PushProject( City* CT, int NPR, word Prid, bool First )
+{
+	if (Prid == 0xFFFF || NPR >= 127)
+	{
+		return NPR;
+	}
+	for (int k = 0; k < NPR; k++)
+	{
+		if (CT->BestProj[k] == Prid)
+		{
+			return NPR;
+		}
+	}
+	if (First)
+	{
+		memmove( CT->BestProj + 1, CT->BestProj, NPR * sizeof( CT->BestProj[0] ) );
+		CT->BestProj[0] = Prid;
+	}
+	else
+	{
+		CT->BestProj[NPR] = Prid;
+	}
+	return NPR + 1;
+}
+
+//Naval programme of a computer player under attack from the sea (or facing
+//a sizeable enemy fleet). Called after the nation script made its wishes,
+//before the projects are started (City::ProcessCreation). Adds: a port with
+//priority over all other buildings, warships, port research, coast towers
+//and artillery. Only projects that are possible and affordable right now
+//are on offer (Prop[]); the cost limits keep the economy alive.
+int AID_NavalProgramme( City* CT, int NPR )
+{
+	byte NI = CT->NI;
+	if (!AID_Active( NI ) || !AID_NavalMode( NI ))
+	{
+		return NPR;
+	}
+	Nation* NT = CT->Nat;
+	CT->AI_WATER_BATTLE = 1;
+
+	int PortUID = -1;
+	int TowerUID = -1;
+	for (int u = 0; u < NT->NMon; u++)
+	{
+		NewMonster* NM = NT->Mon[u]->newMons;
+		if (NM->Building && NM->Usage == PortID && ( PortUID < 0 || CT->PRPIndex[u] != 0xFFFF ))
+		{
+			PortUID = u;
+		}
+		if (NM->Building && NM->Usage == TowerID && ( TowerUID < 0 || CT->PRPIndex[u] != 0xFFFF ))
+		{
+			TowerUID = u;
+		}
+	}
+
+	//1. A port, first of all, and a second one later
+	if (PortUID >= 0 && CT->UnitAmount[PortUID] < 2 && !CT->PresentProject)
+	{
+		word prid = CT->PRPIndex[PortUID];
+		if (prid != 0xFFFF && ( CT->UnitAmount[PortUID] == 0 || CT->Prop[prid].Percent <= 50 ))
+		{
+			NPR = AID_PushProject( CT, NPR, prid, true );
+		}
+	}
+
+	if (PortUID >= 0 && CT->UnitAmount[PortUID] > 0)
+	{
+		//2. Warships from the port
+		for (int k = 0; k < NT->PACount[PortUID]; k++)
+		{
+			word u = NT->PAble[PortUID][k];
+			NewMonster* NM = NT->Mon[u]->newMons;
+			if (!NM->LockType || NM->Transport || NM->Usage == FisherID || GetShipForce( NM->Usage ) <= 0)
+			{
+				continue;
+			}
+			word prid = CT->PRPIndex[u];
+			if (prid != 0xFFFF && CT->UnitAmount[u] < 10 && CT->Prop[prid].Percent <= 60)
+			{
+				NPR = AID_PushProject( CT, NPR, prid, false );
+			}
+		}
+		//3. Research offered by the port (not fishing)
+		GeneralObject* GO = NT->Mon[PortUID];
+		for (int i = 0; i < GO->NUpgrades; i++)
+		{
+			word up = GO->Upg[i];
+			if (NT->UPGRADE[up]->CtgUpgrade == 16)
+			{
+				continue;
+			}
+			word prid = CT->UPGIndex[up];
+			if (prid != 0xFFFF && CT->Prop[prid].Percent <= 50)
+			{
+				NPR = AID_PushProject( CT, NPR, prid, false );
+			}
+		}
+	}
+
+	//4. Towers and artillery against landings and ships
+	if (CannonState != 1)
+	{
+		if (TowerUID >= 0 && CT->UnitAmount[TowerUID] < 10 && !CT->PresentProject)
+		{
+			word prid = CT->PRPIndex[TowerUID];
+			if (prid != 0xFFFF && CT->Prop[prid].Percent <= 60)
+			{
+				NPR = AID_PushProject( CT, NPR, prid, false );
+			}
+		}
+		for (int u = 0; u < NT->NMon; u++)
+		{
+			NewMonster* NM = NT->Mon[u]->newMons;
+			if (NM->Building || NM->LockType || !( NM->Usage == PushkaID || NM->Usage == MortiraID ))
+			{
+				continue;
+			}
+			word prid = CT->PRPIndex[u];
+			if (prid != 0xFFFF && CT->UnitAmount[u] < 6 && CT->Prop[prid].Percent <= 60)
+			{
+				NPR = AID_PushProject( CT, NPR, prid, false );
+			}
+		}
+	}
+	return NPR;
 }
 
 int AID_BuildingsLostRecently( byte NI )

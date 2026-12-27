@@ -2309,6 +2309,9 @@ void City::ProcessCreation()
 			NPR = 1;
 			BestProj[0] = proj;
 		}
+		//AI director: port, warships, coast towers and artillery when the
+		//coast is attacked from the sea
+		NPR = AID_NavalProgramme( this, NPR );
 		for ( int k = 0; k < NPR; k++ )
 		{
 			proj = BestProj[k];

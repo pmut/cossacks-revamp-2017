@@ -4778,6 +4778,27 @@ word GetNearestBrigWithType( City* CT, word Top, byte Type )
 	return BRB;
 };
 void MakeShipBattle( Brigade* BR );
+//Ships that sail together (AI fix, see MakeShipBattleLink)
+static const int kFleetMin = 5;
+
+//Has the city another ship brigade of the same kind that is a fleet already?
+static bool ShipFleetExists( City* CT, Brigade* BR )
+{
+	for ( int i = 0; i < 128; i++ )
+	{
+		int ID = CT->WaterBrigs[i];
+		if ( ID != 0xFFFF && ID != BR->ID )
+		{
+			Brigade* BRF = CT->Brigs + ID;
+			if ( BRF->Enabled && BRF->Direction == BR->Direction && BRF->NMemb >= kFleetMin )
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 void MakeShipBattleLink( Brigade* BR )
 {
 	if ( PeaceTimeLeft )return;
@@ -4809,6 +4830,8 @@ void MakeShipBattleLink( Brigade* BR )
 	if ( SHIPFORCE <= 15 )MaxShip[0] = 3;
 	else if ( SHIPFORCE <= 25 )MaxShip[0] = 6;
 	else if ( SHIPFORCE <= 40 )MaxShip[0] = 12;
+	//AI fix: never split below a real fleet, so that ships sail together
+	if ( MaxShip[0] < 2 * kFleetMin )MaxShip[0] = 2 * kFleetMin;
 
 	if ( BR->NMemb > MaxShip[BR->Direction] )
 	{
@@ -4864,6 +4887,15 @@ void MakeShipBattleLink( Brigade* BR )
 			};
 		};
 	};
+	//AI fix: hold small groups back until a fleet of kFleetMin ships is
+	//together. New ships start at the port, so they gather there and are
+	//merged by the code above; TryToBeatByShips (at the top) still lets them
+	//fight enemies in reach. A group may sail out alone only to join a
+	//brigade that is already a fleet.
+	if ( BR->NMemb < kFleetMin && !ShipFleetExists( CT, BR ) )
+	{
+		return;
+	}
 	int MyForce = 0;
 	for ( int i = 0; i < BR->NMemb; i++ )
 	{

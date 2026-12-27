@@ -28,6 +28,9 @@ bool AID_GetTownCenter( byte NI, int* x, int* y );
 int AID_EnemyNearTown( byte NI );
 bool AID_UnderAttack( byte NI );
 int AID_BuildingsLostRecently( byte NI );
+bool AID_NavalMode( byte NI );
+class City;
+int AID_NavalProgramme( City* CT, int NPR );
 
 void AiBridge_Process();
 bool AiBridge_HudText( char* Buf, int Len );

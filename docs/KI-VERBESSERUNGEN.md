@@ -60,6 +60,20 @@ Daraus entstehen die bekannten Schwächen:
   den Verteidigungsmodus und baut (bei automatischem Militärwert) verstärkt
   Truppen nach. Vorher konnte die Haltung „angreifen“ die Verteidigung auch
   während eines Angriffs abschalten.
+- **Marineprogramm** (ab 1.42-ai10): Kommt ein feindliches Kriegsschiff in
+  Schussweite eines Gebäudes (etwa einer Küstenmine) oder hat der Gegner eine
+  nennenswerte Flotte, wechselt der Computerspieler für eine Weile in den
+  Marinemodus. Dann fügt das Spiel zu den Wünschen des Volk-Skripts hinzu:
+  einen Hafen vor allen anderen Gebäuden (später einen zweiten),
+  Kriegsschiffe, die Forschungen des Hafens (ohne Fischerei), Türme und
+  Kanonen/Mörser (sofern auf der Karte erlaubt). Jeweils nur, was gerade
+  baubar und bezahlbar ist, mit Kostengrenzen. Die Hafenplatzsuche meidet von
+  sich aus Küsten direkt neben feindlichen Schiffen.
+- **Flotten statt Einzelschiffe** (ab 1.42-ai10): Kriegsschiffe warten am
+  Hafen, bis mindestens 5 zusammen sind, und laufen dann gemeinsam aus; eine
+  Flotte wird nicht mehr in Dreiergruppen zerteilt. Wartende Schiffe
+  bekämpfen weiterhin Feinde in Reichweite. Kann sich ein Computerspieler nie
+  5 Schiffe leisten, bleiben seine Schiffe zur Verteidigung am Hafen.
 
 ### 2. Wirtschaft (`Economy.cpp`, nur Zufallskarten)
 
