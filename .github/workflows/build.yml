@@ -69,6 +69,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
-            gh release create "$GITHUB_REF_NAME" --title "Cossacks 1.42 AI patch $GITHUB_REF_NAME" \
+            gh release create "$GITHUB_REF_NAME" --prerelease --title "Cossacks 1.42 AI patch $GITHUB_REF_NAME" \
               --notes "Patch for the original Cossacks 1.42 release: replace dmcr.exe. See docs/INSTALLATION.md. Built automatically, not play-tested."
           gh release upload "$GITHUB_REF_NAME" Cossacks142-AI-Patch-*.zip --clobber
