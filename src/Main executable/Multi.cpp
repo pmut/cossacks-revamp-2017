@@ -30,6 +30,7 @@
 
 
 #include "PlayerInfo.h"
+#include "AiAlliance.h"
 extern PlayerInfo PINFO[8];
 
 
@@ -810,6 +811,18 @@ void CmdAiDirective( byte NI, byte Param, int Value )
 	ExBuf[EBPos + 2] = Param;
 	*(int*) ( &ExBuf[EBPos + 3] ) = Value;
 	EBPos += 7;
+}
+
+//Alliances (AiAlliance.cpp). Kind 0: offer one to With and pay with Res,
+//1: give notice
+void CmdAlliance( byte NI, byte Kind, byte With, byte Res )
+{
+	ExBuf[EBPos] = 98;
+	ExBuf[EBPos + 1] = NI;
+	ExBuf[EBPos + 2] = Kind;
+	ExBuf[EBPos + 3] = With;
+	ExBuf[EBPos + 4] = Res;
+	EBPos += 5;
 }
 
 void CmdFieldBar( byte NI, word n )
@@ -5204,6 +5217,11 @@ void ExecuteBuffer()
 		case 97://AI director directive
 			DoCmdAiDirective( ExBuf[pos], ExBuf[pos + 1], *( (int*) ( ExBuf + pos + 2 ) ) );
 			pos += 6;
+			break;
+
+		case 98://Alliances
+			DoCmdAlliance( ExBuf[pos], ExBuf[pos + 1], ExBuf[pos + 2], ExBuf[pos + 3] );
+			pos += 4;
 			break;
 
 		case 200:

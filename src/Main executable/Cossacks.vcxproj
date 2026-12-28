@@ -178,6 +178,7 @@
     <ClCompile Include="AiEconomy.cpp" />
     <ClCompile Include="AiOutpost.cpp" />
     <ClCompile Include="AiRefuge.cpp" />
+    <ClCompile Include="AiAlliance.cpp" />
     <ClCompile Include="GeneralCore.cpp" />
     <ClCompile Include="Economy.cpp" />
     <ClCompile Include="EinfoClass.cpp" />
@@ -314,6 +315,7 @@
     <ClInclude Include="AiEconomy.h" />
     <ClInclude Include="AiOutpost.h" />
     <ClInclude Include="AiRefuge.h" />
+    <ClInclude Include="AiAlliance.h" />
     <ClInclude Include="GeneralCore.h" />
     <ClInclude Include="Megapolis.h" />
     <ClInclude Include="Menu.h" />

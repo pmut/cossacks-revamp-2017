@@ -32,6 +32,7 @@
 #include "AiGeneral.h"
 #include "AiEconomy.h"
 #include "AiRefuge.h"
+#include "AiAlliance.h"
 #include <crtdbg.h>
 
 extern const int kImportantMessageDisplayTime;
@@ -2538,6 +2539,9 @@ void City::ProcessCreation()
 	{
 		return;
 	}
+
+	//Alliances: before anything else, they change who is an enemy
+	AIA_Step( NI );
 
 	//AI logic past this point
 	if ( CenterFound )
@@ -5794,7 +5798,8 @@ void A_BitvaLink( AI_Army* ARM )
 		for ( int i = 0; i < N; i++ )
 		{
 			OneObject* OB = Group[Mem[i]];
-			if ( ( !OB ) || ( OB && ( OB->Sdoxlo || OB->Serial != MSN[i] ) ) )
+			//(also those who have become friends)
+			if ( ( !OB ) || ( OB && ( OB->Sdoxlo || OB->Serial != MSN[i] || ( OB->NMask & ( 1 << ARM->CT->NI ) ) ) ) )
 			{
 				//delete enemy from list
 				if ( i < N - 1 )

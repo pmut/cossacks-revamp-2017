@@ -3339,7 +3339,7 @@ void B_BitvaLink( Brigade* BR )
 		for ( int i = 0; i < N; i++ )
 		{
 			OneObject* OB = Group[Mem[i]];
-			if ( ( !OB ) || ( OB && ( OB->Sdoxlo || OB->Serial != MSN[i] ) ) )
+			if ( ( !OB ) || ( OB && ( OB->Sdoxlo || OB->Serial != MSN[i] || ( OB->NMask & ( 1 << BR->CT->NI ) ) ) ) )
 			{
 				//delete enemy from list
 				if ( i < N - 1 )

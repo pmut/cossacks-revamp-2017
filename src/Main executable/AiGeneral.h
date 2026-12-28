@@ -15,6 +15,8 @@ class Brigade;
 bool AIG_Active( byte NI );
 //Forgets where the ships of the computer players are stuck (Motion.cpp)
 void AIG_ResetShips();
+//May computer players unite on their own? (ai_general.cfg)
+bool AIG_MayUnite();
 //New game or loaded game
 void AIG_Reset( byte NI );
 //Once per AI cycle of the city, before armies are formed

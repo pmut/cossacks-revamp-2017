@@ -112,6 +112,29 @@ dauert es entsprechend länger oder kürzer. Gegen andere Computerspieler
 kämpfen die Armeen auf dem Landweg auch in der Pause weiter. Die Länge lässt sich im Einzelspieler ändern: Datei
 `ai_general.cfg` im Spielordner mit der Zeile `pause=20` (Minuten, 0 = aus).
 
+## Bündnisse (ab 1.42-ai20)
+
+Taste `L` oder „Alliances“ im Menü oben in der Bildmitte öffnet das Fenster
+(nur Zufallskarten, nicht in Missionen).
+
+- **Angebot:** Computerspieler und Rohstoff wählen, „Form alliance“. Bezahlt
+  wird sofort, der Partner bekommt alles. Der Preis steigt mit seiner Stärke
+  und beträgt zusätzlich ein Zehntel des eigenen Vorrats an diesem Rohstoff.
+- **Gleichgewicht:** Er lehnt ab, wenn das Bündnis mehr als 1,6-mal so stark
+  wäre wie der stärkste verbleibende Gegner oder gar kein Gegner übrig bliebe.
+  Es zählen Soldaten, Schiffe, Türme, Bauern, Gebäude und etwas Gold.
+- **Kündigung:** „End alliance“, wirksam nach einer Minute. Danach nimmt er 15
+  Minuten lang kein Angebot an. Seiten wechselt niemand öfter als alle 5 Minuten.
+- **Computer untereinander:** Ist jemand 3 Minuten lang deutlich stärker als
+  zwei verfeindete Computerspieler, verbünden sie sich, unter derselben Grenze
+  und nicht in den ersten 12 Minuten. Abschaltbar im Einzelspieler mit
+  `unite=0` in `ai_general.cfg`.
+
+Verbündete greifen einander nicht an, Computer schicken Rohstoffe, und sie
+gewinnen gemeinsam. Nach jeder Änderung ruhen die Angriffe auf Menschen 5
+Minuten. Bündnisse bleiben im Spielstand erhalten, eine laufende Kündigung
+nicht. Menschen untereinander können sich nur vor dem Spiel zusammentun.
+
 ## Artillerie und Belagerung (ab 1.42-ai17)
 
 - **Depots:** Ab 60 Bauern und 40 Soldaten baut er ein Artilleriedepot, später

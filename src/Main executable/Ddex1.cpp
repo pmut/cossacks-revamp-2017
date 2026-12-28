@@ -1120,6 +1120,8 @@ extern int LastCTRLPressTime;
 bool CheckFNSend( int idx );
 void ProcessVotingKeys();
 extern bool RESMODE;
+void ToggleAllianceDialog();
+extern bool ALLYMODE;
 extern bool OptHidden;
 extern word NPlayers;
 bool CheckFlagsNeed();
@@ -1161,6 +1163,7 @@ void GameKeyCheck()
 		{
 		case VK_ESCAPE:
 			ClearModes();
+			ALLYMODE = false;
 			BuildMode = false;
 			GetCoord = false;
 			curptr = 0;
@@ -1179,6 +1182,9 @@ void GameKeyCheck()
 				ShowGameScreen = 2;
 
 			AttGrMode = 0;
+			break;
+		case 'L'://Alliances
+			ToggleAllianceDialog();
 			break;
 		case ' ':
 			SpecCmd = 111;
@@ -1532,7 +1538,7 @@ void GameKeyCheck()
 			}
 			break;
 		case 13:
-			if (!RESMODE)
+			if (!RESMODE && !ALLYMODE)
 			{
 				EnterChatMode = 1;
 				ClearKeyStack();

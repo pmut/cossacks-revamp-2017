@@ -20,6 +20,7 @@
 //ai_general.cfg can give single nations the old army logic, to compare both
 //in one game (single player only): a line "old=2,3". "pause=20" sets the
 //minutes between two waves against human players (15), 0 = no pauses.
+//"unite=0": computer players do not make alliances with each other.
 
 #include "ddini.h"
 #include "ResFile.h"
@@ -104,6 +105,7 @@ static int MortarsNear[8][AIG_MAXARMIES]; //those that outrange towers
 static int SiegeTick[8][AIG_MAXARMIES], SiegeX[8][AIG_MAXARMIES], SiegeY[8][AIG_MAXARMIES];
 static AigTruce Truce;                  //one for all computer players
 static bool TruceFresh = true;          //first look at this game
+static bool UniteWish = true;            //from ai_general.cfg
 static int PauseWish = kPauseMinutes;   //from ai_general.cfg
 static int AttackUnits[8], AttackTick[8]; //soldiers on the attack against humans
 static bool OnlyHumans[8];              //no other enemies left
@@ -133,6 +135,7 @@ static void ReadConfig()
 {
 	OldLogic = 0;
 	PauseWish = kPauseMinutes;
+	UniteWish = true;
 	FILE* F = fopen( "ai_general.cfg", "r" );
 	if (!F)
 	{
@@ -141,6 +144,10 @@ static void ReadConfig()
 	char Line[128];
 	while (fgets( Line, sizeof( Line ), F ))
 	{
+		if (!strncmp( Line, "unite=", 6 ))
+		{
+			UniteWish = atoi( Line + 6 ) != 0;
+		}
 		if (!strncmp( Line, "pause=", 6 ))
 		{
 			PauseWish = atoi( Line + 6 );
@@ -211,6 +218,11 @@ void AIG_Reset( byte NI )
 	AnyHuman[NI] = false;
 	CalledBack[NI] = -1;
 	ReadConfig();
+}
+
+bool AIG_MayUnite()
+{//The file is local: not in a network game
+	return NPlayers > 1 || UniteWish;
 }
 
 bool AIG_Active( byte NI )
@@ -568,7 +580,7 @@ static void UpdateTruce( int NI )
 			Truce.State = AIG_PAUSE;
 			Truce.Since = tmtmt;
 			Truce.Length = Pause < 5 * kMinute ? Pause : 5 * kMinute;
-			LogLine( NI, "waves: game loaded, no attacks on human players for a while" );
+			LogLine( NI, "waves: loaded game or new alliances, no attacks on human players for a while" );
 			return;
 		}
 	}

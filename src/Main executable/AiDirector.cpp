@@ -48,6 +48,7 @@
 #include "EinfoClass.h"
 #include "AiDirector.h"
 #include "AiGeneral.h"
+#include "AiAlliance.h"
 #include "LlmSettings.h"
 
 extern City CITY[8];
@@ -80,6 +81,7 @@ void AID_Reset( byte NI )
 		}
 		AID_ResetThreat( NI );
 		AIG_Reset( NI );
+		AIA_Reset( NI );
 	}
 }
 
