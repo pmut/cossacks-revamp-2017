@@ -96,6 +96,13 @@ static int StoreSearch[8];              //next search for a storehouse place
 static int RescueNote[8];               //last line in the log about a lost town
 static int PortRing[8], PortPos[8], PortPass[8], PortWait[8];
 static int NPeasants[8], NIdleProducers[8], NProducers[8];
+//When did somebody work on a building last?
+struct SiteTrack
+{
+	int Tick, Life;
+	word Serial;
+};
+static SiteTrack SiteTr[ULIMIT + 1];
 
 void AIE_Reset( byte NI )
 {
@@ -120,6 +127,59 @@ void AIE_Reset( byte NI )
 	NPeasants[NI] = 0;
 	NIdleProducers[NI] = 0;
 	NProducers[NI] = 0;
+	memset( SiteTr, 0, sizeof( SiteTr ) );
+}
+
+//Has nobody worked on this building for so long?
+bool AIE_SiteStalled( OneObject* OB, int Ticks )
+{
+	SiteTrack* T = SiteTr + OB->Index;
+	if (T->Serial != OB->Serial || T->Life != int( OB->Life ) || T->Tick > tmtmt || !T->Tick)
+	{
+		T->Serial = OB->Serial;
+		T->Life = OB->Life;
+		T->Tick = tmtmt;
+		return false;
+	}
+	if (tmtmt - T->Tick < Ticks)
+	{
+		return false;
+	}
+	T->Tick = tmtmt;
+	return true;
+}
+
+//Frees the places around the site. Peasants who stand there without working
+//forget their order; returns how many. Those on the way go on.
+int AIE_RestartSite( OneObject* Site )
+{
+	int N = 0;
+	int NU = NtNUnits[Site->NNUM];
+	word* Units = NatList[Site->NNUM];
+	for (int i = 0; i < NU; i++)
+	{
+		OneObject* OB = Units[i] != 0xFFFF ? Group[Units[i]] : NULL;
+		if (!OB || OB->NNUM != Site->NNUM || OB->Sdoxlo || !OB->newMons->Peasant || OB->UnlimitedMotion
+			|| Norma( OB->RealX - Site->RealX, OB->RealY - Site->RealY ) > ( 4 << 12 ))
+		{
+			continue;
+		}
+		for (Order1* O = OB->LocalOrder; O; O = O->NextOrder)
+		{
+			if (O->DoLink == &BuildObjLink)
+			{
+				if (O->info.BuildObj.ObjIndex == Site->Index)
+				{
+					OB->ClearOrders();
+					OB->UnBlockUnit();
+					N++;
+				}
+				break;
+			}
+		}
+	}
+	Site->ClearBuildPt();
+	return N;
 }
 
 //-------------------------------------------------------------------------//

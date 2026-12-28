@@ -77,7 +77,10 @@ vor dem Gegner fest und greift von dort an:
 3. **Bauen:** Bis zu 20 Bauern kommen mit und fangen an, sobald die ersten an
    Land sind; auf verspätete Fähren wartet niemand (ab 1.42-ai15). Zwei von
    drei Bauern bauen Türme, der dritte gleichzeitig einen Stall. Danach folgen
-   Kaserne, weitere Türme und Artilleriedepot. Fertige Türme werden sofort
+   Kaserne, weitere Türme und Artilleriedepot. An jeder Baustelle arbeiten
+   höchstens etwa sieben, die übrigen beginnen die nächste. Geht es irgendwo
+   nicht voran, obwohl Bauern dort stehen, bekommen sie neue Befehle (ab
+   1.42-ai16). Fertige Türme werden sofort
    ausgebaut, unter Beschuss immer nur einer, damit die anderen weiterfeuern.
 4. **Dort ausbilden:** Ställe und Kasernen am Stützpunkt haben Vorrang bei Geld und
    Wohnraum. Neue Soldaten sammeln sich gleich dort.

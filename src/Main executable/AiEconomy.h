@@ -45,6 +45,10 @@ int AIE_BaseBuilding( City* CT, int Kind );
 //Returns the index of the site, or -1. Nobody is sent to build it.
 int AIE_PlaceAt( City* CT, word NIndex, int cx, int cy, int r0, int r1 );
 
+//Building sites where nothing happens although peasants stand there
+bool AIE_SiteStalled( OneObject* OB, int Ticks );
+int AIE_RestartSite( OneObject* Site );
+
 //One line for ai_general.log
 void AIE_Report( City* CT, char* Text );
 void AIE_ReportNavy( City* CT, char* Text );

@@ -52,6 +52,7 @@ int GetTopology( int x, int y );
 
 static const int kArea = 13;            //cells around the base that belong to it
 static const int kPioneers = 20;
+static const int kHands = 7;            //pioneers per building site
 static const int kMinHome = 40;         //peasants that stay at home
 static const int kHoldPower = 180;      //soldiers of a base that can be left alone
 static const int kFootPower = 60;       //a handful is enough to begin
@@ -311,16 +312,22 @@ OneObject* AIO_NextPioneer( City* CT )
 //                                Building                                 //
 //-------------------------------------------------------------------------//
 
-static bool Builds( OneObject* OB )
+//The building he has orders to work on, or 0xFFFF
+static word SiteOf( OneObject* OB )
 {
 	for (Order1* O = OB->LocalOrder; O; O = O->NextOrder)
 	{
 		if (O->DoLink == &BuildObjLink)
 		{
-			return true;
+			return O->info.BuildObj.ObjIndex;
 		}
 	}
-	return false;
+	return 0xFFFF;
+}
+
+static bool Builds( OneObject* OB )
+{
+	return SiteOf( OB ) != 0xFFFF;
 }
 
 //What the base needs next, in this order
@@ -348,18 +355,22 @@ static bool Mason( int i )
 	return i % 3 != 2;
 }
 
-//The site for pioneer i. All masons at the same tower: one that stands is
-//worth more than two halves.
-static word SiteFor( City* CT, int i, const word* Site, int NSites )
+//The site for pioneer i: first his trade, then wherever there is room. Only
+//nine can work at a tower, more of them would just stand around.
+static int SiteFor( City* CT, int i, const word* Site, int NSites, const int* Hands )
 {
-	for (int k = 0; k < NSites; k++)
+	for (int pass = 0; pass < 2; pass++)
 	{
-		if (( AIE_KindOf( CT, Group[Site[k]]->NIndex ) == AIE_TOWER ) == Mason( i ))
+		for (int k = 0; k < NSites; k++)
 		{
-			return Site[k];
+			if (Hands[k] < kHands
+				&& ( pass || ( AIE_KindOf( CT, Group[Site[k]]->NIndex ) == AIE_TOWER ) == Mason( i ) ))
+			{
+				return k;
+			}
 		}
 	}
-	return NSites ? Site[0] : 0xFFFF;
+	return NSites ? i % NSites : -1;
 }
 
 //Somebody holds the place: build and repair
@@ -368,6 +379,16 @@ static void Work( City* CT, const word* Site, int NSites, const word* Broken, in
 	int NI = CT->NI;
 	AioBase* B = &Base[NI];
 	int Here = 0;
+	int Hands[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+	for (int i = 0; i < kPioneers; i++)
+	{
+		OneObject* OB = Pioneer( B, i, NI );
+		word S = OB ? SiteOf( OB ) : 0xFFFF;
+		for (int k = 0; k < NSites && S != 0xFFFF; k++)
+		{
+			Hands[k] += Site[k] == S;
+		}
+	}
 	for (int i = 0; i < kPioneers; i++)
 	{
 		OneObject* OB = Pioneer( B, i, NI );
@@ -392,12 +413,34 @@ static void Work( City* CT, const word* Site, int NSites, const word* Broken, in
 		{
 			continue;
 		}
-		word Goal = NSites ? SiteFor( CT, i, Site, NSites ) : ( NBroken ? Broken[i % NBroken] : 0xFFFF );
+		const int At = SiteFor( CT, i, Site, NSites, Hands );
+		word Goal = At >= 0 ? Site[At] : ( NBroken ? Broken[i % NBroken] : 0xFFFF );
 		if (Goal != 0xFFFF)
 		{
 			OB->UnBlockUnit();
-			OB->BuildObj( Goal, 128 + 16, true, 0 );
+			if (OB->BuildObj( Goal, 128 + 16, true, 0 ) && At >= 0)
+			{
+				Hands[At]++;
+			}
 		}
+	}
+	//Every order reserves a place at the site, so that not all go to the same
+	//one. They must be given back, or the site is soon walled in and the
+	//peasants only stand around it.
+	for (int k = 0; k < NSites; k++)
+	{
+		OneObject* S = Group[Site[k]];
+		S->ClearBuildPt();
+		if (AIE_SiteStalled( S, 500 ) && AIE_RestartSite( S ))
+		{
+			char t[120];
+			sprintf( t, "base: site at %d,%d makes no progress, new orders", S->RealX >> 12, S->RealY >> 12 );
+			AIG_Note( byte( NI ), t );
+		}
+	}
+	for (int k = 0; k < NBroken; k++)
+	{
+		Group[Broken[k]]->ClearBuildPt();
 	}
 	//The next building. Nobody digs foundations in the middle of a battle, but
 	//without a tower it does not get better by waiting either: dare more and more.
@@ -464,15 +507,30 @@ static void Work( City* CT, const word* Site, int NSites, const word* Broken, in
 		for (int i = 0; i < kPioneers; i++)
 		{
 			OneObject* OB = Pioneer( B, i, NI );
-			//Those whose trade it is leave the site where they only helped
-			const bool Mine = Mason( i ) == ( Kind == AIE_TOWER );
-			if (OB && !OB->Hidden && !OB->UnlimitedMotion && ( !Builds( OB ) || ( Mine && !Same ) )
-				&& ( Mine || !NSites ) && AIO_Near( byte( NI ), OB->RealX >> 12, OB->RealY >> 12 ))
+			if (!OB || OB->Hidden || OB->UnlimitedMotion || !AIO_Near( byte( NI ), OB->RealX >> 12, OB->RealY >> 12 ))
 			{
+				continue;
+			}
+			//Those whose trade it is leave the site where they only helped, and
+			//everybody for whom there is no room at the old one
+			const bool Mine = Mason( i ) == ( Kind == AIE_TOWER );
+			const word S = SiteOf( OB );
+			int At = -1;
+			for (int k = 0; k < NSites; k++)
+			{
+				At = Site[k] == S ? k : At;
+			}
+			if (S == 0xFFFF || ( Mine && !Same ) || ( At >= 0 && Hands[At] > kHands ))
+			{
+				if (At >= 0)
+				{
+					Hands[At]--;
+				}
 				OB->UnBlockUnit();
 				OB->BuildObj( word( IDX ), 128 + 16, true, 0 );
 			}
 		}
+		Group[IDX]->ClearBuildPt();
 		return;
 	}
 }

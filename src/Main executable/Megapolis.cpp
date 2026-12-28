@@ -1903,6 +1903,11 @@ void City::HandleConstructions()
 									}
 								}
 							}
+							//AI fix: they may stand around without getting to work
+							if ( AIE_SiteStalled( OB, 900 ) && nw >= 4 && AIE_RestartSite( OB ) )
+							{
+								nw = 0;
+							}
 							if ( nw < 4 )
 							{
 								lNP = CreateTeamOfPeasants( Nat->NNUM, OB->RealX, OB->RealY, 10, 10 );
