@@ -37,8 +37,8 @@ int AIG_UnitPower( int Class, int Life )
 		return 0;
 	}
 	if (Class == AIG_ART)
-	{
-		return Base[Class];
+	{//Mortars and howitzers do nothing against soldiers who come near
+		return Life < 1000 ? 30 : Base[Class];
 	}
 	//Toughness matters, but not in proportion: a hit by a bullet may kill
 	//any unit at once

@@ -77,7 +77,7 @@ vor dem Gegner fest und greift von dort an:
 3. **Bauen:** Bis zu 20 Bauern kommen mit und fangen an, sobald die ersten an
    Land sind; auf verspätete Fähren wartet niemand (ab 1.42-ai15). Zwei von
    drei Bauern bauen Türme, der dritte gleichzeitig einen Stall. Danach folgen
-   Kaserne, weitere Türme und Artilleriedepot. An jeder Baustelle arbeiten
+   Artilleriedepot (ab 1.42-ai17 vor der Kaserne), Kaserne und weitere Türme. An jeder Baustelle arbeiten
    höchstens etwa sieben, die übrigen beginnen die nächste. Geht es irgendwo
    nicht voran, obwohl Bauern dort stehen, bekommen sie neue Befehle (ab
    1.42-ai16). Fertige Türme werden sofort
@@ -91,6 +91,31 @@ vor dem Gegner fest und greift von dort an:
 
 Ziele in der Nähe der eigenen Stadt greift er weiter direkt an. Auf „Leicht“
 gibt es keinen Stützpunkt.
+
+## Artillerie und Belagerung (ab 1.42-ai17)
+
+- **Depots:** Ab 60 Bauern und 40 Soldaten baut er ein Artilleriedepot, später
+  ein zweites, dazu eines am Stützpunkt.
+- **Geschütze:** Freie Depots gießen, was fehlt: etwa einen Mörser je 18
+  Soldaten (höchstens 30), dazu je bis zu zehn Haubitzen und Kanonen. Kanonen
+  nur, wenn genug Gold für ihren Unterhalt da ist.
+- **Belagerung:** Hat eine Armee mindestens drei Geschütze dabei, hält sie vor
+  Türmen und Gebäuden Abstand, solange die Geschütze schießen, höchstens 3000
+  Takte. Danach stürmt sie.
+
+Ist Artillerie in den Spieloptionen abgeschaltet, entfällt das.
+
+## Flucht und Neugründung (ab 1.42-ai17)
+
+- **Wann:** wenn kein Rathaus mehr steht oder der Feind in der Stadt 1200 Takte
+  lang mehr als doppelt so stark ist wie alle Soldaten und Türme dort.
+- **Wohin:** an einen Ort weit weg vom Feind, möglichst mit Wald und Stein. Ist
+  die eigene Insel nicht sicher, geht es per Fähre an eine andere Küste.
+- **Wer:** bis zu 60 Bauern, auch die aus den Minen. Auf dem Landweg decken die
+  Truppen sie, statt einzeln in die verlorene Stadt zu laufen.
+- **Danach:** Sie bauen ein Rathaus. Sobald es steht, ist es der neue
+  Mittelpunkt, und die Wirtschaft beginnt dort von vorn.
+- **Abbruch:** Wird der Angriff vorher abgewehrt, kehren sie zurück.
 
 ## Türme und Flotte (ab 1.42-ai13)
 
@@ -107,8 +132,6 @@ gibt es keinen Stützpunkt.
   lang nicht voran, gleitet es an eigenen und verbündeten Schiffen vorbei.
   Feindliche Schiffe versperren weiterhin den Weg. Für Schiffe menschlicher
   Spieler ändert sich nichts.
-- **Neuanfang:** Ist das letzte Rathaus verloren, verlassen die Bauern die Mine
-  und bauen ein neues.
 
 Auf „Leicht“ gilt das nicht; dort bleibt es bei der einfacheren Küstenabwehr.
 
@@ -148,7 +171,7 @@ Spielordner:
 In Klammern steht die Stärke, danach der Ort in Kartenfeldern zu 256 Pixeln.
 Alle 1500 Takte folgt eine Übersicht mit Truppen, Mix und Wirtschaft (Bauern
 ohne Arbeit, Baustellen, untätige Kasernen, Vorräte) und Flotte (`navy:`,
-Schiffe, Forschung, Türme) und zum Stützpunkt (`base:`). Die Datei darf
+Schiffe, Forschung, Türme) und zum Stützpunkt (`base:`), in Not auch zur Stadt (`town:`). Die Datei darf
 jederzeit gelöscht werden.
 
 ## Alte und neue Logik vergleichen

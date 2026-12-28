@@ -31,6 +31,7 @@
 #include "AiDirector.h"
 #include "AiGeneral.h"
 #include "AiEconomy.h"
+#include "AiRefuge.h"
 #include <crtdbg.h>
 
 extern const int kImportantMessageDisplayTime;
@@ -2557,6 +2558,8 @@ void City::ProcessCreation()
 		if ( Parallel )
 		{
 			AIE_Peasants( this );
+			//Is the town still worth fighting for? Not a matter of the script
+			AIR_Step( this );
 		}
 
 		if ( AI_MINES_CPTURE )

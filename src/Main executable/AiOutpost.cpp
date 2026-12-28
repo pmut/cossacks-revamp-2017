@@ -8,7 +8,8 @@
 //
 //  planned   the general has chosen a place, the army marches or sails there
 //  held      somebody is there: peasants build a tower and at the same time
-//            a stable, then more towers, and the slow barracks after them.
+//            a stable, then more towers, an artillery depot for the siege,
+//            and the slow barracks after them.
 //            Nobody waits for ferries that are late. New soldiers gather here.
 //  ready     a tower and a stable or barracks stand: the attacks start here
 //
@@ -44,6 +45,7 @@
 #include "AiGeneral.h"
 #include "AiEconomy.h"
 #include "AiOutpost.h"
+#include "AiRefuge.h"
 
 extern int tmtmt;
 extern City CITY[8];
@@ -126,7 +128,8 @@ void AIO_Pause( byte NI, int Ticks )
 
 bool AIO_MayPlan( byte NI )
 {
-	return NI < 7 && Base[NI].State == BASE_NONE && Base[NI].Next <= tmtmt && CITY[NI].Difficulty > 0;
+	return NI < 7 && Base[NI].State == BASE_NONE && Base[NI].Next <= tmtmt && CITY[NI].Difficulty > 0
+		&& !AIR_Active( NI ); //first the own town
 }
 
 bool AIO_Active( byte NI )
@@ -280,7 +283,7 @@ OneObject* AIO_NextPioneer( City* CT )
 {
 	int NI = CT->NI;
 	AioBase* B = &Base[NI];
-	if (B->State == BASE_NONE || CT->UnitAmount[CT->Nat->UID_PEASANT] < kMinHome || CountPioneers( CT ) >= kPioneers)
+	if (B->State == BASE_NONE || AIR_Active( byte( NI ) ) || CT->UnitAmount[CT->Nat->UID_PEASANT] < kMinHome || CountPioneers( CT ) >= kPioneers)
 	{
 		return NULL;
 	}
@@ -334,8 +337,8 @@ static bool Builds( OneObject* OB )
 static int NextKind( const AioBase* B, int n )
 {
 	static const struct { signed char Kind, Have; } Plan[] = {
-		{ AIE_TOWER, 1 }, { AIE_HORSE, 1 }, { AIE_TOWER, 3 }, { AIE_FOOT, 1 },
-		{ AIE_TOWER, 4 }, { AIE_HORSE, 2 }, { AIE_GUNS, 1 }, { AIE_TOWER, 6 }, { AIE_FOOT, 2 }
+		{ AIE_TOWER, 1 }, { AIE_HORSE, 1 }, { AIE_TOWER, 3 }, { AIE_GUNS, 1 },
+		{ AIE_FOOT, 1 }, { AIE_TOWER, 4 }, { AIE_HORSE, 2 }, { AIE_TOWER, 6 }, { AIE_FOOT, 2 }
 	};
 	for (int i = 0; i < int( sizeof( Plan ) / sizeof( Plan[0] ) ); i++)
 	{

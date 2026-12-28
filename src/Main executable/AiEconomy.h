@@ -45,6 +45,17 @@ int AIE_BaseBuilding( City* CT, int Kind );
 //Returns the index of the site, or -1. Nobody is sent to build it.
 int AIE_PlaceAt( City* CT, word NIndex, int cx, int cy, int r0, int r1 );
 
+//--- For a new town (AiRefuge.cpp) ---
+//A town hall this kind of peasant can build, or -1. Percent: of the stock,
+//more than 100 = cannot be paid.
+int AIE_TownType( City* CT, word Peasant, int* Percent );
+//Starts it near a cell of 128 pixels, reachable from the ground area From
+int AIE_PlaceTown( City* CT, word NIndex, int cx, int cy, int From );
+//Trees or stones around a cell of 128 pixels
+int AIE_ResAround( int cx, int cy, byte Res );
+//The town has a new centre
+void AIE_Moved( byte NI );
+
 //Building sites where nothing happens although peasants stand there
 bool AIE_SiteStalled( OneObject* OB, int Ticks );
 int AIE_RestartSite( OneObject* Site );

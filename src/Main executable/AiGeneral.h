@@ -59,6 +59,10 @@ int AIG_NearestEnemy( byte NI, int x, int y, int* ex, int* ey );
 bool AIG_FindSite( City* CT, int fx, int fy, int tx, int ty, int* x, int* y );
 //We were beaten here
 void AIG_Defeat( byte NI, int x, int y, int Power );
+//Cells to the nearest enemy building, tower or troop, at most 99
+int AIG_Safety( byte NI, int x, int y );
+//The town has a new centre (AiRefuge.cpp)
+void AIG_Moved( byte NI );
 //Strength of enemy soldiers around a cell of 256 pixels
 int AIG_EnemyPowerNear( byte NI, int x, int y, int r );
 
@@ -75,7 +79,7 @@ bool AIG_Embarking( City* CT );
 //and waiting for so many ticks. The longer it waits, the more it dares.
 int AIG_LandingPlace( City* CT, OneObject* Ferry, int Waited );
 //A ferry could not get to this place: not there again for a while
-void AIG_BadBeach( City* CT, int Place );
+void AIG_BadBeach( City* CT, int Place, OneObject* Ferry, int Phase );
 bool AIG_IsBadBeach( City* CT, int Place );
 //Can a ship sail from one place to the other? Both in cells of 64 pixels.
 bool AIG_SeaWay( int x1, int y1, int x2, int y2 );

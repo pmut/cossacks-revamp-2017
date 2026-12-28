@@ -10,7 +10,7 @@
 //  AIE_Peasants / AIE_Worker   every peasant has a job
 //  AIE_Urgent                  what the war needs first, with everything it
 //                              depends on: market, port, naval research,
-//                              warships, ferries, towers, a lost town
+//                              warships, ferries, towers, artillery
 //  AIE_Expand                  every idle barracks, stable and town hall gets
 //                              an order; more of them when all are busy
 //
@@ -47,6 +47,7 @@
 #include "AiGeneral.h"
 #include "AiEconomy.h"
 #include "AiOutpost.h"
+#include "AiRefuge.h"
 
 extern int tmtmt;
 extern byte CannonState;
@@ -62,6 +63,7 @@ int CheckCreationAbility( byte NI, NewMonster* NM, int* x2i, int* y2i, word* BLD
 int SmartCreationUnit( byte NI, int NIndex, int x, int y );
 void TakeResLink( OneObject* OBJ );
 void BuildObjLink( OneObject* OBJ );
+void ProduceObjLink( OneObject* OBJ );
 void NewMonsterSendToLink( OneObject* OB );
 void NewMonsterSmartSendToLink( OneObject* OBJ );
 int GetShipForce( byte Usage );
@@ -93,7 +95,6 @@ static int MaxTowers( City* CT );
 static int WoodGone[8];                 //workers that found no wood / stone
 static int StoneGone[8];
 static int StoreSearch[8];              //next search for a storehouse place
-static int RescueNote[8];               //last line in the log about a lost town
 static int PortRing[8], PortPos[8], PortPass[8], PortWait[8];
 static int NPeasants[8], NIdleProducers[8], NProducers[8];
 //When did somebody work on a building last?
@@ -119,7 +120,6 @@ void AIE_Reset( byte NI )
 	WoodGone[NI] = 0;
 	StoneGone[NI] = 0;
 	StoreSearch[NI] = 0;
-	RescueNote[NI] = -1;
 	PortRing[NI] = 0;
 	PortPos[NI] = 0;
 	PortPass[NI] = 0;
@@ -409,7 +409,7 @@ void AIE_Peasants( City* CT )
 			continue;
 		}
 		NPeasants[NI]++;
-		if (OB->Sdoxlo || OB->Hidden || OB->LocalOrder || OB->UnlimitedMotion || OB->InArmy || AIO_IsPioneer( OB ))
+		if (OB->Sdoxlo || OB->Hidden || OB->LocalOrder || OB->UnlimitedMotion || OB->InArmy || AIO_IsPioneer( OB ) || AIR_IsSettler( OB ))
 		{
 			Idle[MID] = 0;
 			continue;
@@ -850,7 +850,7 @@ static void NewStore( City* CT )
 }
 
 //-------------------------------------------------------------------------//
-//                       Towers, fleet, a lost town                        //
+//                             Towers and fleet                            //
 //-------------------------------------------------------------------------//
 
 //A place for a building near a cell of 128 pixels, also where the enemy is
@@ -1017,7 +1017,7 @@ int AIE_BaseBuilding( City* CT, int Kind )
 			continue;
 		}
 		const int Cost = CostPercent( byte( CT->NI ), word( u ) );
-		if (Cost > ( Kind == AIE_GUNS ? 40 : 90 ))
+		if (Cost > ( Kind == AIE_GUNS ? 75 : 90 ))
 		{
 			continue;
 		}
@@ -1498,106 +1498,251 @@ static void Shipyards( City* CT, int Ferry, int WantFerries )
 	}
 }
 
-//No town hall any more, and the last peasants sit in a mine or have no
-//orders: get them out and start again, with a full treasury if there is one.
-static void Rescue( City* CT )
+//--- For the flight from a lost town (AiRefuge.cpp) ---
+
+//A town hall that peasants of this type can build, the cheapest first.
+//Percent: of the stock, 1000 = not affordable.
+int AIE_TownType( City* CT, word Peasant, int* Percent )
 {
-	int NI = CT->NI;
 	Nation* NT = CT->Nat;
-	if (!NPeasants[NI])
-	{
-		return;
-	}
 	int Town = -1;
-	bool Site = false;
-	for (int u = 0; u < NT->NMon && u < 2048; u++)
+	for (int j = 0; j < NT->PACount[Peasant]; j++)
 	{
-		if (NT->Mon[u]->newMons->Building && NT->Mon[u]->newMons->Usage == CenterID)
+		word u = NT->PAble[Peasant][j];
+		GeneralObject* GO = NT->Mon[u];
+		if (u < 2048 && GO->newMons->Building && GO->newMons->Usage == CenterID && GO->Enabled && !GO->ManualDisable)
 		{
-			if (CT->ReadyAmount[u])
-			{
-				return;
-			}
-			Site = Site || CT->UnitAmount[u];
-			if (Town < 0 && NT->Mon[u]->Enabled && BuiltByPeasants( CT, word( u ) ))
+			int P = CostPercent( byte( CT->NI ), u );
+			if (Town < 0 || P < *Percent)
 			{
 				Town = u;
+				*Percent = P;
 			}
 		}
 	}
-	if (!Site && ( Town < 0 || CostPercent( byte( NI ), word( Town ) ) > 100 ))
+	return Town;
+}
+
+int AIE_PlaceTown( City* CT, word NIndex, int cx, int cy, int From )
+{
+	int x, y;
+	int Tests = 80;
+	if (From < 0 || !FindSpot( CT, NIndex, cx, cy, 0, 16, &Tests, &x, &y, From ))
 	{
-		if (RescueNote[NI] < 0 || tmtmt - RescueNote[NI] > 6000)
-		{
-			RescueNote[NI] = tmtmt;
-			AIG_Note( byte( NI ), Town < 0 ? "the town is lost, and a new one cannot be built (not available)"
-				: "the town is lost, and a new one is too expensive" );
-		}
+		return -1;
+	}
+	int IDX = SmartCreationUnit( byte( CT->NI ), NIndex, x, y );
+	if (IDX >= 0)
+	{
+		CT->UnitAmount[NIndex]++;
+	}
+	return IDX;
+}
+
+int AIE_ResAround( int cx, int cy, byte Res )
+{
+	return ResAround( cx, cy, Res );
+}
+
+void AIE_Moved( byte NI )
+{
+	if (NI > 7)
+	{
 		return;
 	}
-	OneObject* Free = NULL;
-	OneObject* Mine = NULL;
-	int Hands = 0;
-	int NU = NtNUnits[NI];
-	word* Units = NatList[NI];
-	for (int i = 0; i < NU; i++)
+	//Searches start at the centre of the town: begin anew
+	memset( NextTry[NI], 0, sizeof( NextTry[NI] ) );
+	StoreTick[NI] = -1;
+	StoreSearch[NI] = 0;
+	WoodGone[NI] = 0;
+	StoneGone[NI] = 0;
+	PortRing[NI] = 0;
+	PortPos[NI] = 0;
+	PortPass[NI] = 0;
+	PortWait[NI] = 0;
+}
+
+//-------------------------------------------------------------------------//
+//                                Artillery                                //
+//-------------------------------------------------------------------------//
+//The scripts want a few guns, if any, and only after a lot of research. But
+//without guns every attack breaks at the towers: mortars outrange them.
+
+static int Soldiers( City* CT )
+{
+	Nation* NT = CT->Nat;
+	int N = 0;
+	for (int u = 0; u < NT->NMon && u < 2048; u++)
 	{
-		OneObject* OB = Units[i] != 0xFFFF ? Group[Units[i]] : NULL;
-		if (!OB || OB->NNUM != NI || OB->Sdoxlo)
+		if (CT->UnitAmount[u])
+		{
+			int C = AIG_ClassOf( NT->Mon[u]->newMons );
+			N += C >= 0 && C != AIG_ART ? CT->UnitAmount[u] : 0;
+		}
+	}
+	return N;
+}
+
+//How many guns of this kind belong to so many soldiers?
+static int GunsWanted( City* CT, byte Usage, int Men )
+{
+	int N = 0;
+	if (Usage == SupMortID)
+	{//Mortars: cheap, reach farther than any tower
+		N = Men / 18;
+		N = N > 30 ? 30 : N;
+	}
+	else if (Usage == MortiraID)
+	{//Howitzers
+		N = Men / 60;
+		N = N > 10 ? 10 : N;
+	}
+	else if (Usage == PushkaID)
+	{//Cannons cost gold all the time
+		N = XRESRC( CT->NI, GoldID ) > 10000 ? Men / 60 : 0;
+		N = N > 10 ? 10 : N;
+	}
+	else
+	{
+		return 0;
+	}
+	return Men >= 40 && N < 2 ? 2 : N;
+}
+
+//The gun this depot shall cast now, or -1
+static int ChooseGun( City* CT, word Depot, int Men, const word* InWork )
+{
+	Nation* NT = CT->Nat;
+	int Best = -1;
+	int BestLack = 0;
+	for (int j = 0; j < NT->PACount[Depot]; j++)
+	{
+		word u = NT->PAble[Depot][j];
+		if (u >= 2048 || !NT->Mon[u]->Enabled)
 		{
 			continue;
 		}
-		if (OB->newMons->Peasant)
+		NewMonster* NM = NT->Mon[u]->newMons;
+		if (!NM->Artilery || !NM->ArtSet || NM->ArtSet > 4 || CostPercent( byte( CT->NI ), u ) > 25)
 		{
-			if (!OB->UnlimitedMotion)
-			{
-				OB->DoNotCall = false;
-				Free = OB;
-			}
-			Hands++;
+			continue;
 		}
-		else if (OB->newMons->Usage == MineID && OB->NInside && !OB->LocalOrder)
-		{
-			for (int k = 0; k < OB->NInside && !Mine; k++)
+		const int Want = GunsWanted( CT, NM->Usage, Men );
+		int Have = 0;
+		int Slots = 0;
+		for (int k = 0; k < NT->NMon && k < 2048; k++)
+		{//Types of all nations share the places in the depots
+			NewMonster* N2 = NT->Mon[k]->newMons;
+			if (N2->ArtSet == NM->ArtSet && !N2->Building)
 			{
-				OneObject* Man = Group[OB->Inside[k]];
-				Mine = Man && Man->NIndex == NT->UID_PEASANT ? OB : NULL;
+				Slots += InWork[k];
+				Have += CT->UnitAmount[k] + InWork[k];
 			}
+		}
+		if (Want <= Have || NT->NArtUnits[NM->ArtSet - 1] + Slots >= NT->NArtdep * NM->NInArtDepot)
+		{
+			continue;
+		}
+		const int Lack = ( Want - Have ) * 100 / Want;
+		if (Lack > BestLack)
+		{
+			BestLack = Lack;
+			Best = u;
 		}
 	}
-	if (Hands < 10 && Mine)
-	{
-		Mine->LeaveMine( NT->UID_PEASANT );
-	}
-	if (Site || !Free || NextTry[NI][Town] > tmtmt)
+	return Best;
+}
+
+//Work for the depots, those of the forward base first
+static void Artillery( City* CT )
+{
+	int NI = CT->NI;
+	Nation* NT = CT->Nat;
+	const int Men = Soldiers( CT );
+	if (CannonState == 1 || Men < 40 || NT->NFarms <= NT->NGidot + 1)
 	{
 		return;
 	}
-	int x, y;
-	int Tests = 80;
-	if (FindSpot( CT, word( Town ), Free->RealX >> 11, Free->RealY >> 11, 2, 20, &Tests, &x, &y ))
-	{
-		int IDX = SmartCreationUnit( byte( NI ), Town, x, y );
-		if (IDX >= 0)
+	static word InWork[2048];
+	memset( InWork, 0, sizeof( InWork ) );
+	int NU = NtNUnits[NI];
+	word* Units = NatList[NI];
+	for (int Pass = 0; Pass < 3; Pass++)
+	{//0: what is in work already, 1: the forward base, 2: the others
+		for (int i = 0; i < NU; i++)
 		{
-			CT->AddConstruction( Group[IDX] );
-			CT->UnitAmount[Town]++;
-			AIG_Note( byte( NI ), "the town is lost: the last peasants build a new one" );
-			return;
+			OneObject* OB = Units[i] != 0xFFFF ? Group[Units[i]] : NULL;
+			if (!OB || OB->NNUM != NI || OB->Sdoxlo || !OB->NewBuilding || !OB->Ready || OB->newMons->Usage != ArtDepoID)
+			{
+				continue;
+			}
+			if (Pass == 0)
+			{
+				for (Order1* O = OB->LocalOrder; O; O = O->NextOrder)
+				{
+					if (O->DoLink == &ProduceObjLink && O->info.Produce.ObjIndex < 2048)
+					{
+						InWork[O->info.Produce.ObjIndex]++;
+					}
+				}
+				continue;
+			}
+			const bool Front = AIO_Held( byte( NI ) ) && AIO_Near( byte( NI ), OB->RealX >> 12, OB->RealY >> 12 );
+			if (OB->LocalOrder || Front != ( Pass == 1 ))
+			{
+				continue;
+			}
+			int G = ChooseGun( CT, OB->NIndex, Men, InWork );
+			if (G >= 0)
+			{
+				OB->Produce( word( G ) );
+				InWork[G] += OB->LocalOrder ? 1 : 0;
+			}
 		}
 	}
-	NextTry[NI][Town] = tmtmt + kRetryTicks;
+}
+
+//The first depot as soon as there is an army, a second one for a large one
+static void Depots( City* CT )
+{
+	if (CannonState == 1 || NPeasants[CT->NI] < 60 || Soldiers( CT ) < 40)
+	{
+		return;
+	}
+	Nation* NT = CT->Nat;
+	int Depot = -1;
+	int Have = 0;
+	for (int u = 0; u < NT->NMon && u < 2048; u++)
+	{
+		if (NT->Mon[u]->newMons->Building && NT->Mon[u]->newMons->Usage == ArtDepoID)
+		{
+			Have += CT->UnitAmount[u];
+			Depot = BuiltByPeasants( CT, word( u ) ) && !NT->Mon[u]->ManualDisable ? u : Depot;
+		}
+	}
+	if (Depot < 0)
+	{
+		return;
+	}
+	if (!Have)
+	{
+		Require( CT, word( Depot ), 0 );
+	}
+	else if (Have < 2 && NPeasants[CT->NI] >= 150 && NT->Mon[Depot]->Enabled && CostPercent( byte( CT->NI ), word( Depot ) ) <= 20)
+	{
+		CT->BuildNow( word( Depot ) );
+	}
 }
 
 void AIE_Urgent( City* CT )
 {
 	int NI = CT->NI;
-	if (CT->Difficulty)
-	{
-		Rescue( CT );
-	}
 	NewStore( CT );
 	Towers( CT );
+	if (CT->Difficulty)
+	{
+		Depots( CT );
+	}
 	if (NPeasants[NI] >= 60)
 	{//Without a market one empty stock stops everything
 		Nation* NT = CT->Nat;
@@ -1817,6 +1962,11 @@ void AIE_Expand( City* CT )
 		{
 			NIdleProducers[NI]++;
 		}
+	}
+
+	if (( Budget || FrontBudget ) && !( ( tmtmt >> 3 ) & 3 ))
+	{
+		Artillery( CT );
 	}
 
 	//All of a kind are busy and there is plenty left: one more of them

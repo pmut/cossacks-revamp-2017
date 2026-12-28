@@ -583,6 +583,7 @@ int main( int argc, char** )
 	Check( "base: then attacks from there", W.B.Launches >= 1 && W.Spot[0].Value == 0 );
 
 	//--- unit ratings
+	Check( "a mortar cannot defend itself: less than a cannon", AIG_UnitPower( AIG_ART, 100 ) < AIG_UnitPower( AIG_ART, 25000 ) );
 	Check( "a cannon counts, a pikeman counts less", AIG_UnitPower( AIG_ART, 25000 ) > 4 * AIG_UnitPower( AIG_MELEE, 95 ) );
 	Check( "cavalry goes for guns, not for pikes", AIG_TargetWeight( AIG_LIGHTCAV, AIG_ART ) < AIG_TargetWeight( AIG_LIGHTCAV, AIG_MELEE ) );
 

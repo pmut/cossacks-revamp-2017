@@ -46,6 +46,7 @@
 #include "AiGeneral.h"
 #include "AiEconomy.h"
 #include "AiOutpost.h"
+#include "AiRefuge.h"
 
 extern City CITY[8];
 extern int tmtmt;
@@ -60,6 +61,7 @@ static const int kThinkTicks = 64;
 static const int kStepTicks = 24;
 static const int kFightDist = 6;       //cells; the battle code sees a little less
 static const int kGrenadeDist = 8;
+static const int kSiegeTicks = 3000;   //guns may shoot at a place for this long
 static const int kRaidPause = 4000;    //ticks between two cavalry raids
 static const int kRallyKeep = 5000;    //the rally point stays for this long
 
@@ -93,6 +95,9 @@ static int WaveTick[8];                 //the ferries put to sea, or -1
 static int NoBeachSince[8];             //no place for a base found since, or -1
 static int Escort[8];                   //percent of the fleet at the landing place
 static bool AtFront[8][AIG_MAXARMIES];  //belongs to the forward base
+static int GunsNear[8][AIG_MAXARMIES];  //all guns around an army
+static int MortarsNear[8][AIG_MAXARMIES]; //those that outrange towers
+static int SiegeTick[8][AIG_MAXARMIES], SiegeX[8][AIG_MAXARMIES], SiegeY[8][AIG_MAXARMIES];
 #define AIG_MAXBAD 12
 static int BadPlace[8][AIG_MAXBAD], BadUntil[8][AIG_MAXBAD];
 
@@ -172,10 +177,14 @@ void AIG_Reset( byte NI )
 	Escort[NI] = 0;
 	memset( AtFront[NI], 0, sizeof( AtFront[NI] ) );
 	memset( BadUntil[NI], 0, sizeof( BadUntil[NI] ) );
+	memset( GunsNear[NI], 0, sizeof( GunsNear[NI] ) );
+	memset( MortarsNear[NI], 0, sizeof( MortarsNear[NI] ) );
+	memset( SiegeTick[NI], 0xFF, sizeof( SiegeTick[NI] ) );
 	AIG_ResetFerries( NI );
 	AIG_ResetShips();
 	AIE_Reset( NI );
 	AIO_Reset( NI );
+	AIR_Reset( NI );
 	ReadConfig();
 }
 
@@ -398,6 +407,93 @@ int AIG_EnemyPowerNear( byte NI, int x, int y, int r )
 		}
 	}
 	return P;
+}
+
+int AIG_Safety( byte NI, int x, int y )
+{
+	int Best = 99;
+	for (int i = 0; NI < 8 && i < NSpots[NI]; i++)
+	{
+		const AigSpot& S = Spots[NI][i];
+		//Single riders are everywhere
+		if (S.Building || S.Power + S.Towers > 60)
+		{
+			int D = AIG_Dist( S.X - x, S.Y - y );
+			Best = D < Best ? D : Best;
+		}
+	}
+	return Best;
+}
+
+void AIG_Moved( byte NI )
+{
+	if (NI < 8)
+	{
+		RallyTick[NI] = -1;
+		OverseasSince[NI] = -1;
+		//The beaten troops do not look for revenge at once
+		Brain[NI].WaitSince = -1;
+	}
+}
+
+//Guns fight on their own and leave their brigade meanwhile, so count those
+//that stand around the army
+static void CollectGuns( City* CT )
+{
+	int NI = CT->NI;
+	memset( GunsNear[NI], 0, sizeof( GunsNear[NI] ) );
+	memset( MortarsNear[NI], 0, sizeof( MortarsNear[NI] ) );
+	int NU = NtNUnits[NI];
+	word* Units = NatList[NI];
+	for (int i = 0; i < NU; i++)
+	{
+		OneObject* OB = Units[i] != 0xFFFF ? Group[Units[i]] : NULL;
+		if (!OB || OB->NNUM != NI || OB->Sdoxlo || !OB->newMons->Artilery)
+		{
+			continue;
+		}
+		for (int a = 0; a < MaxArm && a < AIG_MAXARMIES; a++)
+		{
+			AI_Army* AR = CT->ARMS + a;
+			if (Led[NI][a] && AR->Enabled && AIG_Dist( ( OB->RealX >> 12 ) - ( AR->x >> 8 ), ( OB->RealY >> 12 ) - ( AR->y >> 8 ) ) <= 5)
+			{
+				GunsNear[NI][a]++;
+				MortarsNear[NI][a] += OB->newMons->Usage == SupMortID;
+			}
+		}
+	}
+}
+
+//The army stays out of reach of the towers while its guns shoot
+static bool Besieges( int NI, int Id, const AigArmyState* St, int Dist )
+{
+	const int Reach = MortarsNear[NI][Id] >= 3 ? 9 : ( GunsNear[NI][Id] >= 3 ? 7 : 0 );
+	if (!Reach || Dist > Reach || Dist < 4)
+	{
+		return false;
+	}
+	bool Left = false;
+	for (int i = 0; i < NSpots[NI] && !Left; i++)
+	{
+		const AigSpot& S = Spots[NI][i];
+		Left = ( S.Towers > 0 || ( S.Building && S.Value > 0 ) ) && AIG_Dist( S.X - St->X, S.Y - St->Y ) <= 5;
+	}
+	if (!Left)
+	{
+		return false;
+	}
+	if (SiegeTick[NI][Id] < 0 || SiegeTick[NI][Id] > tmtmt || SiegeTick[NI][Id] < St->Since
+		|| SiegeX[NI][Id] != St->X || SiegeY[NI][Id] != St->Y)
+	{
+		SiegeTick[NI][Id] = tmtmt;
+		SiegeX[NI][Id] = St->X;
+		SiegeY[NI][Id] = St->Y;
+		char t[120];
+		sprintf( t, "army %d besieges %d,%d with %d guns, %d of them mortars", Id, St->X, St->Y,
+			GunsNear[NI][Id], MortarsNear[NI][Id] );
+		LogLine( NI, t );
+	}
+	return tmtmt - SiegeTick[NI][Id] < kSiegeTicks;
 }
 
 static void CollectSpots( byte NI )
@@ -813,6 +909,19 @@ void AIG_City( City* CT )
 	CollectSpots( byte( NI ) );
 	UpdateOverseas( CT );
 	UpdateRally( CT );
+	//The town is given up: the army covers the settlers
+	bool Flight = false;
+	{
+		int rx, ry;
+		if (!AIR_Sea( byte( NI ) ) && AIR_Place( byte( NI ), &rx, &ry )
+			&& AIG_Linked( AIG_TopAt( CT->CenterX >> 1, CT->CenterY >> 1 ), AIG_TopAt( rx, ry ) ))
+		{
+			Flight = true;
+			RallyX[NI] = rx;
+			RallyY[NI] = ry;
+			RallyTick[NI] = -1; //anew as soon as this is over
+		}
+	}
 	int NA = 0;
 	int NF = 0;
 	int NB = 0;
@@ -918,6 +1027,16 @@ void AIG_City( City* CT )
 	In.Distance = &AIG_CellsBetween;
 	In.User = B;
 	In.Log = &CoreLog;
+	if (Flight)
+	{//Nobody runs into the lost town man by man
+		In.HomeX = In.RallyX;
+		In.HomeY = In.RallyY;
+		In.NOwn = 0;
+		In.Hold = 1;
+		In.MayBase = 0;
+		In.WallX = -1;
+	}
+	CollectGuns( CT );
 	AIG_Think( B, In, Ord );
 	UpdateEmbark( CT, Arm, NA );
 	if (B->SiteWish)
@@ -1007,6 +1126,11 @@ void AIG_City( City* CT )
 		{
 			Units += Front[i].Units;
 			Power += Front[i].Power;
+		}
+		AIR_Report( CT, t );
+		if (t[0])
+		{
+			LogLine( NI, t );
 		}
 		AIO_Report( CT, t );
 		sprintf( t + strlen( t ), "; soldiers %d (%d) in %d armies, escort %d%%", Units, Power, NB, Escort[NI] );
@@ -1123,7 +1247,7 @@ bool AIG_IsBadBeach( City* CT, int Place )
 	return false;
 }
 
-void AIG_BadBeach( City* CT, int Place )
+void AIG_BadBeach( City* CT, int Place, OneObject* Ferry, int Phase )
 {
 	int NI = CT->NI;
 	if (Place < 0 || Place >= NCost)
@@ -1141,7 +1265,11 @@ void AIG_BadBeach( City* CT, int Place )
 	{//Then the others need not come here either
 		BeachTick[NI] = -1;
 	}
-	LogLine( NI, "a ferry cannot get to its beach and tries another one" );
+	char t[200];
+	sprintf( t, "a ferry cannot get to its beach and tries another one (%s, at %d,%d, beach %d,%d, %d on board, order %d, lock %d)",
+		Phase ? "landing" : "loading", Ferry->RealX >> 12, Ferry->RealY >> 12, COSTPL[Place].xc >> 4, COSTPL[Place].yc >> 4,
+		int( Ferry->NInside ), Ferry->LocalOrder ? 1 : 0, Ferry->LLock ? 1 : 0 );
+	LogLine( NI, t );
 }
 
 static int WaterArea( int x, int y )
@@ -1286,6 +1414,10 @@ bool AIG_WaveSails( City* CT, int Loaded, int All, int Men, int Waited )
 		return true;
 	}
 	const bool Held = AIO_Held( byte( NI ) );
+	if (AIR_Sea( byte( NI ) ))
+	{//Settlers do not wait for a fleet
+		return true;
+	}
 	//The first wave must be able to stay there; later ones may be smaller
 	int Fleet = AIG_FerriesWanted( CT );
 	Fleet = Fleet > All ? Fleet : All;
@@ -1395,6 +1527,12 @@ int AIG_LandingPlace( City* CT, OneObject* Ferry, int Waited )
 {
 	int NI = CT->NI;
 	int bx, by;
+	if (AIR_Beach( byte( NI ), &bx, &by ))
+	{//The town is lost: everybody to the new shore
+		AigInput Near;
+		CoastInput( CT, &Near );
+		return AIG_ChooseCoast( Near, 0, CollectCoast( CT, Ferry ), NCost, 0, bx, by, Waited > 2500 ? 40 : ( Waited > 800 ? 26 : 14 ) );
+	}
 	if (CT->Difficulty)
 	{
 		if (!AIO_Active( byte( NI ) ))
@@ -1612,6 +1750,11 @@ bool AIG_ArmyStep( AI_Army* ARM )
 		}
 	}
 
+	if (St->State == AIG_ATTACK && !PeaceTimeLeft
+		&& Besieges( NI, Id, St, AIG_Dist( St->X - ax, St->Y - ay ) ))
+	{
+		return true;
+	}
 	int Hold = St->State == AIG_GATHER ? 4 : ( St->State == AIG_ATTACK ? 1 : 2 );
 	int d = AIG_Dist( St->X - ax, St->Y - ay );
 	if (d <= Hold)

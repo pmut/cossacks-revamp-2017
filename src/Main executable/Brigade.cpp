@@ -30,6 +30,7 @@
 #include "AiGeneral.h"
 #include "AiEconomy.h"
 #include "AiOutpost.h"
+#include "AiRefuge.h"
 
 extern int PeaceTimeLeft;
 void CheckArmies( City* CT );
@@ -3797,6 +3798,16 @@ void ResearchCurrentIsland( byte Nat )
 			CISL = i;
 		}
 	}
+	if ( AIG_Active( Nat ) && CITY[Nat].CenterFound )
+	{//Home is where the town is, not where most of the army stands
+		int tx = CITY[Nat].CenterX << 1;
+		int ty = CITY[Nat].CenterY << 1;
+		if ( tx >= 0 && ty >= 0 && tx < TopLx && ty < TopLx )
+		{
+			int tp = TopRef[tx + ( ty << TopSH )];
+			if ( tp < 0xFFFE )CISL = TopIslands[tp];
+		}
+	}
 	CITY[Nat].MyIsland = CISL;
 }
 
@@ -5694,7 +5705,7 @@ static void FerryLink( Brigade* BR )
 	}
 	if ( FerryBlocked( BR, TRANS ) && DORD->CostPointIndex >= 0 )
 	{
-		AIG_BadBeach( CT, DORD->CostPointIndex );
+		AIG_BadBeach( CT, DORD->CostPointIndex, TRANS, DORD->Phase );
 		DORD->CostPointIndex = -1;
 		TRANS->ClearOrders();
 	}
@@ -5707,6 +5718,8 @@ static void FerryLink( Brigade* BR )
 			DORD->CostPointIndex = FindOwnBeach( CT, TRANS );
 		}
 		const bool Open = GoToBeach( TRANS, DORD );
+		//The town is lost: settlers first, and do not wait for anybody
+		const bool Flight = AIR_Sea( CT->NI );
 		if ( DORD->NU == 0 )
 		{
 			DORD->StartTime = tmtmt;
@@ -5729,7 +5742,8 @@ static void FerryLink( Brigade* BR )
 			{
 				//Some peasants in every ferry until there are enough: they build
 				//the base on the other side
-				OneObject* UNI = Peasants < 7 && AIG_Embarking( CT ) ? AIO_NextPioneer( CT ) : NULL;
+				OneObject* UNI = Flight ? AIR_NextPassenger( CT )
+					: ( Peasants < 7 && AIG_Embarking( CT ) ? AIO_NextPioneer( CT ) : NULL );
 				if ( UNI )
 				{
 					Peasants++;
@@ -5740,6 +5754,8 @@ static void FerryLink( Brigade* BR )
 				if ( !UNI )break;
 				CT->UnRegisterNewUnit( UNI );
 				if ( UNI->BrigadeID != 0xFFFF )break;
+				//A gun that acts on its own would go back to its army
+				if ( UNI->newMons->Artilery )UNI->Zombi = false;
 				UNI->NewMonsterSmartSendTo( TRANS->DstX >> 4, TRANS->DstY >> 4, 0, 0, 128 + 16, 0 );
 				DORD->IDX[DORD->NU] = UNI->Index;
 				DORD->USN[DORD->NU] = UNI->Serial;
@@ -5769,8 +5785,8 @@ static void FerryLink( Brigade* BR )
 		if ( DORD->LoadX < 0 )
 		{
 			const bool Full = TRANS->NInside >= DORD->MaxU;
-			const bool AllIn = TRANS->NInside >= DORD->NU && ( !AIG_Embarking( CT ) || Wait > 1500 );
-			if ( !( Full || AllIn || Wait > 4000 ) )return;
+			const bool AllIn = TRANS->NInside >= DORD->NU && ( !AIG_Embarking( CT ) || Wait > ( Flight ? 500 : 1500 ) );
+			if ( !( Full || AllIn || Wait > ( Flight ? 2000 : 4000 ) ) )return;
 			//Late ones go back to the army
 			for ( int q = 0; q < DORD->NU; q++ )
 			{
@@ -5792,7 +5808,7 @@ static void FerryLink( Brigade* BR )
 					}
 				}
 			}
-			if ( TRANS->NInside < 10 )
+			if ( TRANS->NInside < ( Flight ? 1 : 10 ) )
 			{//Not worth the trip: stay and wait for the next ones
 				DORD->StartTime = tmtmt;
 				return;
@@ -5810,7 +5826,7 @@ static void FerryLink( Brigade* BR )
 		}
 		else if ( OthersLoad( BR ) && tmtmt - DORD->LoadX < 1500 )return;
 		//Enemy fleet about: give the own one time to clear the way
-		if ( AIE_SeaTooDangerous( CT ) && tmtmt - DORD->LoadX < 3000 )return;
+		if ( !Flight && AIE_SeaTooDangerous( CT ) && tmtmt - DORD->LoadX < 3000 )return;
 		if ( ( ( tmtmt >> 3 ) + BR->ID ) & 7 )return; //the search takes time
 		int P = AIG_LandingPlace( CT, TRANS, tmtmt - DORD->LoadX );
 		if ( P < 0 )return; //no free beach in the moment

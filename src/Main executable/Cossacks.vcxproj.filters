@@ -113,6 +113,9 @@
     <ClCompile Include="AiOutpost.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="AiRefuge.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="GeneralCore.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -494,6 +497,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="AiOutpost.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="AiRefuge.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="GeneralCore.h">
