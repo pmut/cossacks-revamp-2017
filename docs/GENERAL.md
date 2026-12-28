@@ -24,8 +24,8 @@ Logik.
   nimmt also eher die schwach bewachte Mine als die befestigte Stadt. Wartet
   er lange, begnügt er sich mit weniger Übermacht.
 - **Keine Kolonnen hintereinander:** Zum selben Ziel geht keine zweite Armee,
-  solange die erste unterwegs ist. Eine zweite Front braucht doppelt so viele
-  Truppen.
+  solange die erste unterwegs ist. Eine zweite Front braucht anderthalbmal so
+  viele Truppen.
 - **Marschordnung:** Pikeniere vorn, Schützen dahinter, Geschütze hinten,
   Kavallerie an den Flügeln.
 - **Im Gefecht:** Kavallerie bevorzugt Geschütze und Schützen und meidet
@@ -46,6 +46,38 @@ Logik.
 Auf „Leicht“ greift er früher und mit weniger Übermacht an, lernt nicht aus
 Niederlagen und achtet nicht auf den Mix.
 
+## Inselkarten (ab 1.42-ai12)
+
+Ist kein Gegner zu Fuß erreichbar, bereitet der General eine Landung vor:
+
+1. Er baut, was ein Hafen voraussetzt (Markt), dann den Hafen, dann Schmiede
+   und Artilleriedepot für die Fähren.
+2. Je nach Heeresgröße entstehen ein bis vier Fähren, dazu Kriegsschiffe.
+3. Ab 60 wartenden Soldaten (im Lauf der Partie bis 120) beginnt die
+   Einschiffung. Alle Fähren laden gleichzeitig und gemischt.
+4. Sie fahren gemeinsam zu einem Strand mit schwacher Verteidigung und
+   lohnenden Zielen dahinter.
+5. Die Gelandeten sammeln sich kurz und nehmen sich dann ein Ziel nach dem
+   anderen vor. Die Fähren holen die nächsten.
+
+Wird die eigene Stadt angegriffen, unterbricht er die Einschiffung.
+
+## Wirtschaft: alles gleichzeitig (ab 1.42-ai12)
+
+- **Bauern:** Wer keine Arbeit hat, bekommt binnen Sekunden welche, auch wenn
+  das Feld nicht reif, der Wald abgeholzt oder die Mine voll ist. Fehlen Bäume
+  oder Steine am Lager, entsteht ein neues Lager dort, wo es noch welche gibt.
+- **Baustellen:** Bis zu acht gleichzeitig (eine je 15 Bauern), Häuser
+  zusätzlich. Eine erfolglose Platzsuche hält nichts anderes mehr auf.
+- **Ausbildung:** Jede freie Kaserne, jeder Stall und jedes Rathaus bekommt
+  einen Auftrag. Sind alle ausgelastet und die Lager voll, kommt ein weiteres
+  Gebäude dazu.
+- **Sparen:** Ist die Armee dem stärksten Gegner deutlich überlegen, gibt er
+  weniger für Soldaten aus, damit Forschung und 18. Jahrhundert bezahlbar
+  bleiben.
+
+Auf „Leicht“ entfällt der Ausbau der Ausbildung.
+
 ## Mit LLM
 
 Ist der KI-Berater eingeschaltet, sind seine vier Werte Wünsche: bevorzugter
@@ -63,7 +95,8 @@ Spielordner:
 ```
 
 In Klammern steht die Stärke, danach der Ort in Kartenfeldern zu 256 Pixeln.
-Alle 1500 Takte folgt eine Übersicht mit Truppen und Mix. Die Datei darf
+Alle 1500 Takte folgt eine Übersicht mit Truppen, Mix und Wirtschaft (Bauern
+ohne Arbeit, Baustellen, untätige Kasernen, Vorräte). Die Datei darf
 jederzeit gelöscht werden.
 
 ## Alte und neue Logik vergleichen
@@ -79,6 +112,6 @@ beide in derselben Partie. Gilt nur im Einzelspieler.
 
 ## Grenzen
 
-- Landungen auf anderen Inseln und Flotten führt er nicht.
+- Fähren fahren ohne Geleitschutz. Kriegsschiffe folgen der alten Logik.
 - Was gebaut und erforscht wird, bestimmen weiter die Volk-Skripte.
 - Nach dem Laden eines Spielstands sammeln sich alle Armeen zuerst neu.

@@ -27,6 +27,7 @@
 #include "StrategyResearch.h"
 #include "Safety.h"
 #include "EinfoClass.h"
+#include "AiGeneral.h"
 
 extern int PeaceTimeLeft;
 void CheckArmies( City* CT );
@@ -3883,12 +3884,20 @@ void ProduceBattleShip( byte nat, word ID )
 {
 	int N = NtNUnits[nat];
 	word* Uni = NatList[nat];
+	//AI fix: with only one port that one is reserved for fishing boats
+	//(ResearchBestPortToFish), and no warship was ever built
+	int NPort = 0;
+	for ( int i = 0; i < N; i++ )
+	{
+		OneObject* OB = Uni[i] != 0xFFFF ? Group[Uni[i]] : NULL;
+		if ( OB && !OB->Sdoxlo && OB->Ready && OB->newMons->Usage == PortID )NPort++;
+	}
 	for ( int i = 0; i < N; i++ )
 	{
 		OneObject* OB = Group[Uni[i]];
 		if ( OB && ( !( OB->Sdoxlo || OB->LocalOrder ) ) && OB->newMons->Usage == PortID )
 		{
-			if ( !OB->NoSearchVictim )OB->Produce( ID );
+			if ( NPort < 2 || !OB->NoSearchVictim )OB->Produce( ID );
 		};
 	};
 };
@@ -5485,10 +5494,306 @@ int FindCostPointEx( int x, int y, byte Mask )
 };
 void LeaveAll( OneObject* OB );
 void ArmyMakeBattleLink( AI_Army* ARM );
+void MakeDiversionLink( Brigade* BR );
+//------------- AI fix: landings led by the general (AiGeneral.cpp) -------------//
+//The original loaded one ferry at a time, one soldier per cycle and at most
+//one soldier per brigade, landed at the nearest beach whatever stood there and
+//sank the ferry afterwards. Now all ferries load together, sail together and
+//come back for more. LoadX = tick when the ferry was full, -1 = still loading.
+
+//Landing place this ferry of ours is heading for, or -1
+int AIG_FerryTarget( Brigade* BR, OneObject* Except )
+{
+	if ( !BR->Enabled || !BR->NMemb || !BR->BOrder || BR->BOrder->BLink != &MakeDiversionLink || BR->Memb[0] == Except->Index )return -1;
+	B_DiversionOrder* DORD = (B_DiversionOrder*) BR->BOrder;
+	return DORD->Phase == 1 ? DORD->CostPointIndex : -1;
+}
+
+//Are other ferries of the city still taking passengers?
+static bool OthersLoad( Brigade* BR )
+{
+	City* CT = BR->CT;
+	for ( int i = 0; i < MaxBrig; i++ )
+	{
+		Brigade* B2 = CT->Brigs + i;
+		if ( B2 == BR || !B2->Enabled || !B2->NMemb || !B2->BOrder || B2->BOrder->BLink != &MakeDiversionLink )continue;
+		B_DiversionOrder* D2 = (B_DiversionOrder*) B2->BOrder;
+		OneObject* T2 = Group[B2->Memb[0]];
+		if ( T2 && T2->Serial == B2->MembSN[0] && !T2->Sdoxlo && D2->Phase == 0 && D2->NU && D2->LoadX < 0 )return true;
+	}
+	return false;
+}
+
+//Takes passenger q off the list
+static void DropPassenger( B_DiversionOrder* DORD, int q )
+{
+	for ( int i = q; i + 1 < DORD->NU; i++ )
+	{
+		DORD->IDX[i] = DORD->IDX[i + 1];
+		DORD->USN[i] = DORD->USN[i + 1];
+	}
+	DORD->NU--;
+}
+
+//Sends the ferry to a beach. Returns true when it lies there and is open.
+static bool GoToBeach( OneObject* TRANS, B_DiversionOrder* DORD )
+{
+	if ( TRANS->DstX > 0 )return true;
+	if ( DORD->CostPointIndex < 0 || DORD->CostPointIndex >= NCost )return false;
+	CostPlace* CP = COSTPL + DORD->CostPointIndex;
+	if ( !CP->Access || ( CP->Transport != 0xFFFF && CP->Transport != 0 && CP->Transport != TRANS->Index ) )
+	{
+		DORD->CostPointIndex = -1;
+		return false;
+	}
+	if ( !TRANS->LocalOrder )
+	{
+		if ( Norma( ( TRANS->RealX >> 8 ) - CP->xw, ( TRANS->RealY >> 8 ) - CP->yw ) < 40 )
+		{
+			TRANS->NewMonsterSmartSendTo( CP->xc << 4, CP->yc << 4, 0, 0, 128 + 16, 0 );
+		}
+		else TRANS->NewMonsterSmartSendTo( CP->xw << 4, CP->yw << 4, 0, 0, 128 + 16, 0 );
+	}
+	return false;
+}
+
+//Where and when the ferry moved last. Not saved, starts anew after loading.
+struct FerryTrack
+{
+	int x, y, Tick;
+};
+static FerryTrack Track[8][MaxBrig];
+
+void AIG_ResetFerries( byte NI )
+{
+	for ( int i = 0; i < MaxBrig && NI < 8; i++ )
+	{
+		Track[NI][i].x = 0;
+		Track[NI][i].y = 0;
+		Track[NI][i].Tick = -1;
+	}
+}
+
+//The ferry wants to go somewhere and has not moved for a while
+static bool FerryBlocked( Brigade* BR, OneObject* TRANS )
+{
+	FerryTrack* T = &Track[BR->CT->NI][BR->ID];
+	if ( T->Tick < 0 || T->Tick > tmtmt || TRANS->DstX > 0
+		|| Norma( TRANS->RealX - T->x, TRANS->RealY - T->y ) > 4 * 256 )
+	{
+		T->x = TRANS->RealX;
+		T->y = TRANS->RealY;
+		T->Tick = tmtmt;
+		return false;
+	}
+	if ( tmtmt - T->Tick < 700 )return false;
+	T->Tick = tmtmt;
+	return true;
+}
+
+//Nearest free beach of the own island
+static int FindOwnBeach( City* CT, OneObject* TRANS )
+{
+	int Best = -1;
+	int MinR = 1000000;
+	int sx = TRANS->RealX >> 8;
+	int sy = TRANS->RealY >> 8;
+	for ( int i = 0; i < NCost; i++ )
+	{
+		CostPlace* CP = COSTPL + i;
+		int R = Norma( sx - CP->xw, sy - CP->yw );
+		if ( R < MinR && CP->Access && CP->Island == CT->MyIsland
+			&& ( CP->Transport == 0xFFFF || CP->Transport == 0 || CP->Transport == TRANS->Index )
+			&& !AIG_IsBadBeach( CT, i ) && AIG_SeaWay( sx >> 2, sy >> 2, CP->xw >> 2, CP->yw >> 2 ) )
+		{
+			MinR = R;
+			Best = i;
+		}
+	}
+	return Best;
+}
+
+//The ferry is gone: whoever is not on board goes back to the others
+static void ReleasePassengers( City* CT, B_DiversionOrder* DORD )
+{
+	for ( int q = 0; q < DORD->NU; q++ )
+	{
+		OneObject* OB = Group[DORD->IDX[q]];
+		if ( OB && OB->Serial == DORD->USN[q] && !OB->Sdoxlo && OB->BrigadeID == 0xFFFF )
+		{
+			if ( DORD->Phase == 0 )CT->Agressors.AddObject( OB );
+			else CT->Settlers.AddObject( OB );
+			OB->DoNotCall = true;
+		}
+	}
+	DORD->NU = 0;
+}
+
+static void FerryLink( Brigade* BR )
+{
+	City* CT = BR->CT;
+	B_DiversionOrder* DORD = (B_DiversionOrder*) BR->BOrder;
+	if ( !BR->NMemb )
+	{//Sunk: a dying ship leaves its brigade at once
+		ReleasePassengers( CT, DORD );
+		BR->DeleteAll();
+		BR->Enabled = false;
+		return;
+	}
+	OneObject* TRANS = Group[BR->Memb[0]];
+	if ( !TRANS || TRANS->Sdoxlo || TRANS->Serial != BR->MembSN[0] )
+	{
+		ReleasePassengers( CT, DORD );
+		BR->NMemb = 0;
+		return;
+	}
+	if ( FerryBlocked( BR, TRANS ) && DORD->CostPointIndex >= 0 )
+	{
+		AIG_BadBeach( CT, DORD->CostPointIndex );
+		DORD->CostPointIndex = -1;
+		TRANS->ClearOrders();
+	}
+
+	if ( DORD->Phase == 0 )
+	{
+		//1. To the own beach. A blocked ferry tries another one.
+		if ( TRANS->DstX <= 0 && DORD->CostPointIndex < 0 && !( ( ( tmtmt >> 3 ) + BR->ID ) & 7 ) )
+		{
+			DORD->CostPointIndex = FindOwnBeach( CT, TRANS );
+		}
+		const bool Open = GoToBeach( TRANS, DORD );
+		if ( DORD->NU == 0 )
+		{
+			DORD->StartTime = tmtmt;
+			DORD->LoadX = -1;
+			DORD->MaxU = 80;
+			AdvCharacter* ADC = TRANS->Ref.General->MoreCharacter;
+			if ( ADC->MaxInside + TRANS->AddInside < DORD->MaxU )DORD->MaxU = ADC->MaxInside + TRANS->AddInside;
+		}
+		if ( !Open )return;
+		//2. Passengers, several per cycle
+		if ( DORD->LoadX < 0 )
+		{
+			for ( int n = 0; n < 6 && DORD->NU < DORD->MaxU; n++ )
+			{
+				OneObject* UNI = AIG_NextPassenger( CT );
+				if ( !UNI )break;
+				CT->UnRegisterNewUnit( UNI );
+				if ( UNI->BrigadeID != 0xFFFF )break;
+				UNI->NewMonsterSmartSendTo( TRANS->DstX >> 4, TRANS->DstY >> 4, 0, 0, 128 + 16, 0 );
+				DORD->IDX[DORD->NU] = UNI->Index;
+				DORD->USN[DORD->NU] = UNI->Serial;
+				DORD->NU++;
+			}
+		}
+		int x0 = TRANS->DstX;
+		int y0 = TRANS->DstY;
+		for ( int q = 0; q < DORD->NU; q++ )
+		{
+			OneObject* OB = Group[DORD->IDX[q]];
+			if ( !OB || OB->Serial != DORD->USN[q] || ( OB->Sdoxlo && !OB->Hidden ) )
+			{
+				DropPassenger( DORD, q );
+				q--;
+				continue;
+			}
+			if ( !OB->Sdoxlo && !OB->LocalOrder )
+			{
+				if ( Norma( OB->RealX - x0, OB->RealY - y0 ) < 160 * 16 )OB->GoToTransport( TRANS->Index, 128 + 16 );
+				else OB->NewMonsterSmartSendTo( x0 >> 4, y0 >> 4, 0, 0, 128 + 16, 0 );
+			}
+		}
+		if ( !DORD->NU )return;
+		//3. Full, or no more are coming, or it took too long
+		const int Wait = tmtmt - DORD->StartTime;
+		if ( DORD->LoadX < 0 )
+		{
+			const bool Full = TRANS->NInside >= DORD->MaxU;
+			const bool AllIn = TRANS->NInside >= DORD->NU && ( !AIG_Embarking( CT ) || Wait > 1500 );
+			if ( !( Full || AllIn || Wait > 4000 ) )return;
+			//Late ones go back to the army
+			for ( int q = 0; q < DORD->NU; q++ )
+			{
+				OneObject* OB = Group[DORD->IDX[q]];
+				if ( !OB->Hidden && !OB->UnlimitedMotion )
+				{//Not those who are stepping on board right now
+					DropPassenger( DORD, q );
+					q--;
+					if ( OB->BrigadeID == 0xFFFF )
+					{
+						OB->ClearOrders();
+						CT->Agressors.AddObject( OB );
+						OB->DoNotCall = true;
+					}
+				}
+			}
+			if ( TRANS->NInside < 10 )
+			{//Not worth the trip: stay and wait for the next ones
+				DORD->StartTime = tmtmt;
+				return;
+			}
+			DORD->LoadX = tmtmt;
+		}
+		//4. The ferries sail together
+		//(casting off would drown whoever is on the gangway)
+		if ( TRANS->NInside < DORD->NU && tmtmt - DORD->LoadX < 500 )return;
+		if ( OthersLoad( BR ) && tmtmt - DORD->LoadX < 1500 )return;
+		if ( ( ( tmtmt >> 3 ) + BR->ID ) & 7 )return; //the search takes time
+		int P = AIG_LandingPlace( CT, TRANS, tmtmt - DORD->LoadX );
+		if ( P < 0 )return; //no free beach in the moment
+		DORD->Phase = 1;
+		DORD->CostPointIndex = P;
+		TRANS->DstX = -1;
+		TRANS->StandTime = 0;
+		return;
+	}
+
+	//5. On the way, and out of the ferry
+	if ( TRANS->DstX <= 0 )
+	{
+		if ( !( ( ( tmtmt >> 3 ) + BR->ID ) & 7 ) && DORD->CostPointIndex < 0 )
+		{
+			DORD->CostPointIndex = AIG_LandingPlace( CT, TRANS, tmtmt - DORD->LoadX );
+		}
+		GoToBeach( TRANS, DORD );
+		return;
+	}
+	if ( TRANS->NInside && !TRANS->LocalOrder )LeaveAll( TRANS );
+	int NUN = 0;
+	for ( int i = 0; i < DORD->NU; i++ )
+	{
+		OneObject* OB = Group[DORD->IDX[i]];
+		if ( OB&&OB->Serial == DORD->USN[i] && OB->BrigadeID == 0xFFFF )
+		{
+			if ( OB->Hidden || OB->UnlimitedMotion )NUN++;
+			else if ( !OB->Sdoxlo )
+			{
+				CT->Settlers.AddObject( OB );
+				OB->DoNotCall = true;
+			}
+		}
+	}
+	if ( !( TRANS->NInside || NUN ) )
+	{//Back for the next ones
+		TRANS->DstX = -1;
+		TRANS->StandTime = 0;
+		DORD->Phase = 0;
+		DORD->CostPointIndex = -1;
+		DORD->NU = 0;
+		DORD->LoadX = -1;
+		AIG_Note( CT->NI, "a ferry has landed its troops" );
+	}
+}
+
 void MakeDiversionLink( Brigade* BR )
 {
 	if ( PeaceTimeLeft )return;
 	City* CT = BR->CT;
+	if ( AIG_Active( CT->NI ) )
+	{
+		FerryLink( BR );
+		return;
+	}
 	//CheckArmies(CT);
 	B_DiversionOrder* DORD = (B_DiversionOrder*) BR->BOrder;
 	int MaxInMy = 50;

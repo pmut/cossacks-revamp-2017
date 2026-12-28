@@ -30,6 +30,7 @@
 #include "EinfoClass.h"
 #include "AiDirector.h"
 #include "AiGeneral.h"
+#include "AiEconomy.h"
 #include <crtdbg.h>
 
 extern const int kImportantMessageDisplayTime;
@@ -438,6 +439,7 @@ int CheckFree( OneObject* OB, City* CT )
 };
 int CheckFieldWorker( OneObject* OB, City* CT )
 {
+	if ( AIG_Active( CT->NI ) )return AIE_Worker( OB, CT, FoodID );
 	if ( OB->EnemyID != 0xFFFF && rando() > 1000 )return -1;
 	if ( !CT->FieldReady )return -1;
 	if ( PUSE( OB ) )return -1;
@@ -498,6 +500,7 @@ int Norma( int, int );
 
 int CheckWoodWorker( OneObject* OB, City* CT )
 {
+	if ( AIG_Active( CT->NI ) )return AIE_Worker( OB, CT, TreeID );
 	//if(!CT->FieldReady)return true;
 	if ( OB->EnemyID != 0xFFFF && rando() > 1000 )return -1;
 	if ( PUSE( OB ) )return -1;
@@ -578,6 +581,7 @@ int CheckWoodWorker( OneObject* OB, City* CT )
 };
 int CheckStoneWorker( OneObject* OB, City* CT )
 {
+	if ( AIG_Active( CT->NI ) )return AIE_Worker( OB, CT, StoneID );
 	if ( OB->EnemyID != 0xFFFF && rando() > 1000 )return -1;
 	//if(!CT->FieldReady)return true;
 	if ( PUSE( OB ) )return -1;
@@ -2085,6 +2089,13 @@ void City::HandleBrigades( int pNP )
 	CalculateBalance();
 	int NN = NeedPF + NeedPW + NeedPS;
 
+	if ( !NN && AIG_Active( NI ) )
+	{//AI fix: with very few peasants the table says 0, and nobody worked
+		NeedPF = 2;
+		NeedPW = 1;
+		NeedPS = 1;
+		NN = 4;
+	}
 	if ( !NN )
 		return;
 
@@ -2194,6 +2205,301 @@ byte DefPreBDef[6] = { TowerID,5,6 };
 byte* PreBDef = DefPreBDef;
 int NPreBDef = 1;
 
+//One step of the present building project: search the exact place, set up the
+//site, call the peasants
+void City::StepProject()
+{
+	if ( PresentProject )
+	{
+		GeneralObject* IGO = Nat->Mon[BPR.NIndex];
+		if ( BPR.NIndex == Nat->UID_HOUSE )
+		{
+			int fx, fy;
+			int IDX;
+			int NN = 0;
+			do
+			{
+				GetNextPlaceForFarm( &fx, &fy );
+				IDX = SmartCreationUnit( Nat->NNUM, BPR.NIndex, fx << 4, fy << 4 );
+				NN++;
+			} while ( NN < 5 && IDX == -1 );
+			if ( IDX != -1 )
+			{
+				//need to send peasants
+				OneObject* OB = Group[IDX];
+				NewMonster* INM = IGO->newMons;
+				BPR.Index = IDX;
+				AddConstruction( OB );
+				int lNP = CreateTeamOfPeasants( Nat->NNUM, OB->RealX, OB->RealY, 2, 3 );
+				if ( lNP )
+				{
+					BuildWithSelected( Nat->NNUM, BPR.Index, 1 );
+				}
+				BPR.Used = false;
+				PresentProject = false;
+			};
+		}
+		else
+		{
+			if ( !BPR.PlaceFound )
+			{
+				for ( int F = 0; F < 1 && PresentProject && !BPR.PlaceFound; F++ )
+				{
+					int xx = ( int( BPR.NearX ) << 11 ) + ( rando() & 4096 ) - 2048;
+					int yy = ( int( BPR.NearY ) << 11 ) + ( rando() & 4096 ) - 2048;
+					int IDX = SmartCreationUnit( Nat->NNUM, BPR.NIndex, xx, yy );
+					if ( IDX >= 0 )
+					{
+						if ( BPR.Usage == MelnicaID )
+						{
+							if ( MaxFields )MaxFields += 20;
+							int xx = BPR.NearX;
+							int yy = BPR.NearY;
+							for ( int dx = -6; dx <= 6; dx++ )
+							{
+								for ( int dy = -6; dy <= 6; dy++ )
+								{
+									SetUnusable( xx + ( ( dx + dy ) >> 1 ), yy + ( ( dx - dy ) >> 1 ), CB_Melnica | CB_Sklad | CB_Building );
+								};
+							};
+						};
+						BPR.PlaceFound = true;
+						OneObject* OB = Group[IDX];
+						NewMonster* INM = IGO->newMons;
+						BPR.Index = IDX;
+						AddConstruction( OB );
+						if ( INM->Usage == SkladID || INM->Usage == CenterID )
+						{
+							if ( ( BPR.Options & 255 ) == 121 )
+							{
+								if ( BPR.Options & 512 )
+								{
+									//wood
+									if ( NWoodSklads < 8 )
+									{
+										WoodSkladID[NWoodSklads] = IDX;
+										WoodSkladSN[NWoodSklads] = OB->Serial;
+										NWoodSklads++;
+									};
+								}
+								else
+								{
+									bool UnFND = true;
+									for ( int i = 0; i < 8 && UnFND; i++ )
+									{
+										word ID = WoodSkladID[i];
+										if ( ID != 0xFFFF )
+										{
+											OneObject* OBJ = Group[ID];
+											if ( !( OBJ&&OBJ->Serial == WoodSkladSN[i] ) )
+											{
+												WoodSkladID[i] = IDX;
+												WoodSkladSN[i] = OB->Serial;
+												UnFND = false;
+											};
+										};
+									};
+								};
+								if ( BPR.Options & 1024 )
+								{
+									//stone
+									if ( NStoneSklads < 8 )
+									{
+										StoneSkladID[NStoneSklads] = IDX;
+										StoneSkladSN[NStoneSklads] = OB->Serial;
+										NStoneSklads++;
+									}
+									else
+									{
+										bool UnFND = true;
+										for ( int i = 0; i < 8 && UnFND; i++ )
+										{
+											word ID = StoneSkladID[i];
+											if ( ID != 0xFFFF )
+											{
+												OneObject* OBJ = Group[ID];
+												if ( !( OBJ&&OBJ->Serial == StoneSkladSN[i] ) )
+												{
+													StoneSkladID[i] = IDX;
+													StoneSkladSN[i] = OB->Serial;
+													UnFND = false;
+												};
+											};
+										};
+									};
+								};
+							};
+						};
+						if ( INM->Usage == MelnicaID )
+						{
+							if ( NMeln < 4 )
+							{
+								MelnID[NMeln] = IDX;
+								MelnSN[NMeln] = OB->Serial;
+								NMeln++;
+							};
+						};
+						//how mutch peasats do we need?
+						AdvCharacter* IDC = IGO->MoreCharacter;
+						if ( IDC->ProduceStages > 800 || INM->Usage == MelnicaID || INM->Usage == CenterID )
+						{
+							BPR.MaxPeasants = byte( INM->NBuildPt );
+							if ( INM->NBuildPt > 7 )BPR.MinPeasants = byte( INM->NBuildPt - 5 );
+							else BPR.MinPeasants = BPR.MaxPeasants - 1;
+						}
+						else
+						{
+							byte USAGE = IGO->newMons->Usage;
+							bool used = 1;
+							for ( int p = 0; p < NPreBDef; p++ )if ( USAGE == PreBDef[p + p + p] )
+							{
+								used = 0;
+								BPR.MinPeasants = PreBDef[p + p + p + 1];
+								BPR.MaxPeasants = PreBDef[p + p + p + 2];
+							};
+							if ( used )
+							{
+
+								if ( IDC->ProduceStages < 100 )
+								{
+									BPR.MinPeasants = 1;
+									BPR.MaxPeasants = 2;
+								}
+								else
+									if ( IDC->ProduceStages < 150 )
+									{
+										BPR.MinPeasants = 2;
+										BPR.MaxPeasants = 5;
+									}
+									else
+										if ( IDC->ProduceStages < 200 )
+										{
+											BPR.MinPeasants = 3;
+											BPR.MaxPeasants = 6;
+										}
+										else
+											if ( IDC->ProduceStages < 250 )
+											{
+												BPR.MinPeasants = 4;
+												BPR.MaxPeasants = 5;
+											}
+											else
+												if ( IDC->ProduceStages < 300 )
+												{
+													BPR.MinPeasants = 4;
+													BPR.MaxPeasants = 6;
+												}
+												else
+													if ( IDC->ProduceStages < 500 )
+													{
+														BPR.MinPeasants = 6;
+														BPR.MaxPeasants = 8;
+													}
+													else
+													{
+														BPR.MinPeasants = 10;
+														BPR.MaxPeasants = 14;
+													};
+							};
+						};
+
+					}
+					else
+					{
+						if ( BPR.AttemptsToFindApprPlace > 4 )
+						{
+							PresentProject = false;
+							BPR.Used = false;
+						}
+						else
+						{
+							MarkUnusablePlace();
+							if ( !FindApproximateBuildingPlace( IGO ) )
+							{
+								PresentProject = false;
+								BPR.Used = false;
+							};
+						};
+					};
+				};
+			}
+			else
+			{
+				//place found, now we need to call peasants!
+				OneObject* OB = Group[BPR.Index];
+				if ( OB )
+				{
+					int lNP = CreateTeamOfPeasants( Nat->NNUM, OB->RealX, OB->RealY, BPR.MinPeasants, BPR.MaxPeasants );
+					if ( lNP )
+					{
+						BuildWithSelected( Nat->NNUM, BPR.Index, 1 );
+						BPR.Used = false;
+						PresentProject = false;
+					}
+
+				}
+				else
+				{
+					BPR.Used = false;
+					PresentProject = false;
+				}
+			}
+		}
+	}
+}
+
+//Finds a place and starts the building at once. Used for computer players on
+//random maps, where many sites are open at the same time.
+bool City::BuildNow( word NIndex )
+{
+	if ( PresentProject || !AIE_MayBuild( this, NIndex ) )return false;
+	GeneralObject* IGO = Nat->Mon[NIndex];
+	const int Before = NConstructions;
+	if ( IGO->newMons->Usage == PortID )
+	{
+		int x, y;
+		if ( AIE_FindPortPlace( this, NIndex, &x, &y ) )
+		{
+			int IDX = SmartCreationUnit( Nat->NNUM, NIndex, x, y );
+			if ( IDX >= 0 )AddConstruction( Group[IDX] );
+		}
+	}
+	else
+	{
+		const bool House = NIndex == Nat->UID_HOUSE;
+		if ( House && LFarmRadius >= 60 )
+		{//Once around the town: start again, trees and ruins have gone
+			LFarmRadius = 0;
+			LFarmIndex = 0;
+		}
+		if ( House || FindApproximateBuildingPlace( IGO ) )
+		{
+			BPR.Used = true;
+			PresentProject = true;
+			BPR.NIndex = NIndex;
+			BPR.PlaceFound = false;
+			BPR.PeasantsCalled = false;
+			BPR.AttemptsToFindApprPlace = 0;
+			BPR.AttemptsToStand = 0;
+			BPR.Usage = IGO->newMons->Usage;
+			for ( int s = 0; s < ( House ? 2 : 5 ) && PresentProject; s++ )
+			{
+				StepProject();
+			}
+			//If nobody could be called yet, HandleConstructions does it soon
+			PresentProject = false;
+			BPR.Used = false;
+		}
+	}
+	if ( NConstructions > Before )
+	{
+		UnitAmount[NIndex]++;
+		return true;
+	}
+	AIE_BuildFailed( this, NIndex );
+	return false;
+}
+
 //Process production queues, upgrades, farm growing etc
 void City::ProcessCreation()
 {
@@ -2239,6 +2545,13 @@ void City::ProcessCreation()
 		HandleConstructions();
 		HandleFields();
 		HandleBrigades( Free.NMemb + OnField.NMemb + OnWood.NMemb + OnStone.NMemb );
+		//Computer players on random maps: everything at the same time instead
+		//of one after the other (AiEconomy.cpp)
+		const bool Parallel = AIG_Active( NI ) && NOPAUSE;
+		if ( Parallel )
+		{
+			AIE_Peasants( this );
+		}
 
 		if ( AI_MINES_CPTURE )
 		{
@@ -2267,7 +2580,23 @@ void City::ProcessCreation()
 		int NGID = Nat->NGidot;
 		int NF = Nat->NFarms + FarmsUnderConstruction;
 		bool NeedFarm = false;
-		if ( !( NF == 0 && NGID < 10 ) )
+		if ( Parallel )
+		{//Houses do not stop everything else
+			if ( PresentProject )
+			{//Left over from a game saved by an older version
+				PresentProject = false;
+				BPR.Used = false;
+			}
+			if ( AI_DEVELOPMENT )
+			{
+				if ( AIE_NeedFarm( this ) && Nat->Mon[Nat->UID_HOUSE]->Enabled )
+				{
+					BuildNow( Nat->UID_HOUSE );
+				}
+				AIE_Urgent( this );
+			}
+		}
+		else if ( !( NF == 0 && NGID < 10 ) )
 		{
 			if ( NGID + 1 >= NF )
 			{
@@ -2322,6 +2651,19 @@ void City::ProcessCreation()
 		{
 			proj = BestProj[k];
 			ProposedProject* PRP = &Prop[proj];
+			if ( Parallel && PRP->PKind != 1 && Nat->Mon[PRP->NIndex]->newMons->Building )
+			{
+				bool Twice = false;
+				for ( int m = 0; m < k && !Twice; m++ )
+				{//The script may ask for the 1st, 2nd and 3rd in one cycle
+					Twice = BestProj[m] == proj;
+				}
+				if ( !Twice )
+				{
+					BuildNow( PRP->NIndex );
+				}
+				continue;
+			}
 			if ( PRP->PKind == 1 )
 			{
 				//upgrade
@@ -2377,242 +2719,13 @@ void City::ProcessCreation()
 			}
 		}
 
-		if ( PresentProject )
+		if ( Parallel )
 		{
-			GeneralObject* IGO = Nat->Mon[BPR.NIndex];
-			if ( BPR.NIndex == Nat->UID_HOUSE )
-			{
-				int fx, fy;
-				int IDX;
-				int NN = 0;
-				do
-				{
-					GetNextPlaceForFarm( &fx, &fy );
-					IDX = SmartCreationUnit( Nat->NNUM, BPR.NIndex, fx << 4, fy << 4 );
-					NN++;
-				} while ( NN < 5 && IDX == -1 );
-				if ( IDX != -1 )
-				{
-					//need to send peasants
-					OneObject* OB = Group[IDX];
-					NewMonster* INM = IGO->newMons;
-					BPR.Index = IDX;
-					AddConstruction( OB );
-					int lNP = CreateTeamOfPeasants( Nat->NNUM, OB->RealX, OB->RealY, 2, 3 );
-					if ( lNP )
-					{
-						BuildWithSelected( Nat->NNUM, BPR.Index, 1 );
-					}
-					BPR.Used = false;
-					PresentProject = false;
-				};
-			}
-			else
-			{
-				if ( !BPR.PlaceFound )
-				{
-					for ( int F = 0; F < 1 && PresentProject && !BPR.PlaceFound; F++ )
-					{
-						int xx = ( int( BPR.NearX ) << 11 ) + ( rando() & 4096 ) - 2048;
-						int yy = ( int( BPR.NearY ) << 11 ) + ( rando() & 4096 ) - 2048;
-						int IDX = SmartCreationUnit( Nat->NNUM, BPR.NIndex, xx, yy );
-						if ( IDX >= 0 )
-						{
-							if ( BPR.Usage == MelnicaID )
-							{
-								if ( MaxFields )MaxFields += 20;
-								int xx = BPR.NearX;
-								int yy = BPR.NearY;
-								for ( int dx = -6; dx <= 6; dx++ )
-								{
-									for ( int dy = -6; dy <= 6; dy++ )
-									{
-										SetUnusable( xx + ( ( dx + dy ) >> 1 ), yy + ( ( dx - dy ) >> 1 ), CB_Melnica | CB_Sklad | CB_Building );
-									};
-								};
-							};
-							BPR.PlaceFound = true;
-							OneObject* OB = Group[IDX];
-							NewMonster* INM = IGO->newMons;
-							BPR.Index = IDX;
-							AddConstruction( OB );
-							if ( INM->Usage == SkladID || INM->Usage == CenterID )
-							{
-								if ( ( BPR.Options & 255 ) == 121 )
-								{
-									if ( BPR.Options & 512 )
-									{
-										//wood
-										if ( NWoodSklads < 8 )
-										{
-											WoodSkladID[NWoodSklads] = IDX;
-											WoodSkladSN[NWoodSklads] = OB->Serial;
-											NWoodSklads++;
-										};
-									}
-									else
-									{
-										bool UnFND = true;
-										for ( int i = 0; i < 8 && UnFND; i++ )
-										{
-											word ID = WoodSkladID[i];
-											if ( ID != 0xFFFF )
-											{
-												OneObject* OBJ = Group[ID];
-												if ( !( OBJ&&OBJ->Serial == WoodSkladSN[i] ) )
-												{
-													WoodSkladID[i] = IDX;
-													WoodSkladSN[i] = OB->Serial;
-													UnFND = false;
-												};
-											};
-										};
-									};
-									if ( BPR.Options & 1024 )
-									{
-										//stone
-										if ( NStoneSklads < 8 )
-										{
-											StoneSkladID[NStoneSklads] = IDX;
-											StoneSkladSN[NStoneSklads] = OB->Serial;
-											NStoneSklads++;
-										}
-										else
-										{
-											bool UnFND = true;
-											for ( int i = 0; i < 8 && UnFND; i++ )
-											{
-												word ID = StoneSkladID[i];
-												if ( ID != 0xFFFF )
-												{
-													OneObject* OBJ = Group[ID];
-													if ( !( OBJ&&OBJ->Serial == StoneSkladSN[i] ) )
-													{
-														StoneSkladID[i] = IDX;
-														StoneSkladSN[i] = OB->Serial;
-														UnFND = false;
-													};
-												};
-											};
-										};
-									};
-								};
-							};
-							if ( INM->Usage == MelnicaID )
-							{
-								if ( NMeln < 4 )
-								{
-									MelnID[NMeln] = IDX;
-									MelnSN[NMeln] = OB->Serial;
-									NMeln++;
-								};
-							};
-							//how mutch peasats do we need?
-							AdvCharacter* IDC = IGO->MoreCharacter;
-							if ( IDC->ProduceStages > 800 || INM->Usage == MelnicaID || INM->Usage == CenterID )
-							{
-								BPR.MaxPeasants = byte( INM->NBuildPt );
-								if ( INM->NBuildPt > 7 )BPR.MinPeasants = byte( INM->NBuildPt - 5 );
-								else BPR.MinPeasants = BPR.MaxPeasants - 1;
-							}
-							else
-							{
-								byte USAGE = IGO->newMons->Usage;
-								bool used = 1;
-								for ( int p = 0; p < NPreBDef; p++ )if ( USAGE == PreBDef[p + p + p] )
-								{
-									used = 0;
-									BPR.MinPeasants = PreBDef[p + p + p + 1];
-									BPR.MaxPeasants = PreBDef[p + p + p + 2];
-								};
-								if ( used )
-								{
-
-									if ( IDC->ProduceStages < 100 )
-									{
-										BPR.MinPeasants = 1;
-										BPR.MaxPeasants = 2;
-									}
-									else
-										if ( IDC->ProduceStages < 150 )
-										{
-											BPR.MinPeasants = 2;
-											BPR.MaxPeasants = 5;
-										}
-										else
-											if ( IDC->ProduceStages < 200 )
-											{
-												BPR.MinPeasants = 3;
-												BPR.MaxPeasants = 6;
-											}
-											else
-												if ( IDC->ProduceStages < 250 )
-												{
-													BPR.MinPeasants = 4;
-													BPR.MaxPeasants = 5;
-												}
-												else
-													if ( IDC->ProduceStages < 300 )
-													{
-														BPR.MinPeasants = 4;
-														BPR.MaxPeasants = 6;
-													}
-													else
-														if ( IDC->ProduceStages < 500 )
-														{
-															BPR.MinPeasants = 6;
-															BPR.MaxPeasants = 8;
-														}
-														else
-														{
-															BPR.MinPeasants = 10;
-															BPR.MaxPeasants = 14;
-														};
-								};
-							};
-
-						}
-						else
-						{
-							if ( BPR.AttemptsToFindApprPlace > 4 )
-							{
-								PresentProject = false;
-								BPR.Used = false;
-							}
-							else
-							{
-								MarkUnusablePlace();
-								if ( !FindApproximateBuildingPlace( IGO ) )
-								{
-									PresentProject = false;
-									BPR.Used = false;
-								};
-							};
-						};
-					};
-				}
-				else
-				{
-					//place found, now we need to call peasants!
-					OneObject* OB = Group[BPR.Index];
-					if ( OB )
-					{
-						int lNP = CreateTeamOfPeasants( Nat->NNUM, OB->RealX, OB->RealY, BPR.MinPeasants, BPR.MaxPeasants );
-						if ( lNP )
-						{
-							BuildWithSelected( Nat->NNUM, BPR.Index, 1 );
-							BPR.Used = false;
-							PresentProject = false;
-						}
-
-					}
-					else
-					{
-						BPR.Used = false;
-						PresentProject = false;
-					}
-				}
-			}
+			if ( AI_DEVELOPMENT )AIE_Expand( this );
+		}
+		else
+		{
+			StepProject();
 		}
 	}
 	else
@@ -6639,6 +6752,42 @@ static void AIG_FormArmy( City* CT )
 	ARM->MakeBattle();
 }
 
+//Troops that have left a ferry become one army of all kinds
+static void AIG_FormLanded( City* CT )
+{
+	if ( !AIG_LandedReady( CT ) || !AI_HasFreeBrigade( CT ) )
+	{
+		return;
+	}
+	int id = CT->GetFreeArmy();
+	if ( id == -1 )
+	{
+		return;
+	}
+	AI_Army* ARM = CT->ARMS + id;
+	ARM->Enabled = true;
+	for ( int t = 0; t < MaxBT; t++ )
+	{
+		ARM->CreateMinimalArmyFromBrigade( &CT->Settlers, t );
+	}
+	if ( !ARM->NExBrigs )
+	{
+		ARM->ClearArmy();
+		ARM->Enabled = false;
+		return;
+	}
+	if ( CT->NDefArms >= CT->MaxDefArms )
+	{
+		CT->MaxDefArms += 64;
+		CT->DefArms = (word*) realloc( CT->DefArms, CT->MaxDefArms << 1 );
+	}
+	CT->DefArms[CT->NDefArms++] = id;
+	ARM->Spec = 0;
+	AIG_ArmyCreated( CT, id );
+	ARM->Parad();
+	ARM->MakeBattle();
+}
+
 //------------------------------MAIN STRATEGICAL BRAIN---------------------------//
 void SHIP_DIVERSIA( AI_Army* ARM );
 void SmartGamer( City* CT )
@@ -6709,7 +6858,11 @@ void SmartGamer( City* CT )
 			}
 		};
 		//--------------Settlers---------------
-		int AType = CheckSuperMinArmyCreationAbility( &CT->Settlers );
+		if ( General )
+		{
+			AIG_FormLanded( CT );
+		}
+		int AType = General ? -1 : CheckSuperMinArmyCreationAbility( &CT->Settlers );
 		if ( AType != -1 )
 		{
 			int Aind = CT->GetFreeArmy();

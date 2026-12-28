@@ -40,6 +40,34 @@ class Nation;
 //enemy. Called from AID_AdjustUnitWish for army units.
 void AIG_UnitWish( Nation* NT, word NIndex, int* Max, int* CostPercent, int* Probability );
 
+//How much a class is wanted, see AIG_MixPercent
+int AIG_Mix( City* CT, int Class );
+//Own fighting strength in percent of the strongest enemy's
+int AIG_StrengthPercent( City* CT );
+int AIG_CellsBetween( int x1, int y1, int x2, int y2, void* );
+
+//--- Beyond the sea ---
+//No enemy can be reached on foot
+bool AIG_Overseas( byte NI );
+int AIG_FerriesWanted( City* CT );
+//A soldier who shall go on board now, or null
+class OneObject;
+OneObject* AIG_NextPassenger( City* CT );
+//Is the operation still being prepared? Then the ferries wait for passengers.
+bool AIG_Embarking( City* CT );
+//Landing place (index into COSTPL) for a ferry with these many on board
+//and waiting for so many ticks. The longer it waits, the more it dares.
+int AIG_LandingPlace( City* CT, OneObject* Ferry, int Waited );
+//A ferry could not get to this place: not there again for a while
+void AIG_BadBeach( City* CT, int Place );
+bool AIG_IsBadBeach( City* CT, int Place );
+//Can a ship sail from one place to the other? Both in cells of 64 pixels.
+bool AIG_SeaWay( int x1, int y1, int x2, int y2 );
+void AIG_ResetFerries( byte NI );
+//Have the troops on the beach waited long enough for each other?
+bool AIG_LandedReady( City* CT );
+void AIG_Note( byte NI, const char* Text );
+
 //Implemented in Megapolis.cpp, next to the army code they belong to
 void AIG_MergeArmies( City* CT, int Dst, int Src );
 void AIG_FormationSendTo( AI_Army* ARM, int x, int y, int dirx, int diry );

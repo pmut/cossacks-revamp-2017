@@ -524,7 +524,7 @@ void AIG_Think( AigBrain* B, const AigInput& In, AigOrder* Out )
 	{
 		if (B->Army[In.Armies[i].Id].State == AIG_ATTACK)
 		{
-			MinUnits *= 2;
+			MinUnits = MinUnits * 3 / 2;
 			break;
 		}
 	}
@@ -598,6 +598,174 @@ void AIG_Think( AigBrain* B, const AigInput& In, AigOrder* Out )
 		Out[i].X = St->X;
 		Out[i].Y = St->Y;
 	}
+}
+
+//----------------------------- Beyond the sea ------------------------------
+
+static const int kBeachWait = 400;   //ticks to wait for the rest of the wave
+
+void AIG_ThinkAway( AigBrain* B, const AigInput& In, AigOrder* Out )
+{
+	int N = In.NArmies;
+	for (int i = 0; i < N; i++)
+	{
+		const AigArmy& A = In.Armies[i];
+		AigArmyState* St = &B->Army[A.Id];
+		Out[i].MergeInto = -1;
+		if (( St->State != AIG_ATTACK && St->State != AIG_GATHER ) || ( St->State == AIG_GATHER && !St->X && !St->Y ))
+		{//New, or was led from home before: stay where it is
+			SetState( B, A.Id, AIG_GATHER, A.X, A.Y, In.Tick );
+		}
+		//Join the strongest neighbour; equal ones: the first
+		int Best = -1;
+		for (int k = 0; k < N; k++)
+		{
+			const AigArmy& O = In.Armies[k];
+			if (k == i || AIG_Dist( O.X - A.X, O.Y - A.Y ) > kMergeDist
+				|| O.Power < A.Power || ( O.Power == A.Power && k > i )
+				|| In.Distance( A.X, A.Y, O.X, O.Y, In.User ) < 0)
+			{
+				continue;
+			}
+			if (Best < 0 || O.Power > In.Armies[Best].Power)
+			{
+				Best = k;
+			}
+		}
+		Out[i].MergeInto = Best >= 0 ? In.Armies[Best].Id : -1;
+	}
+	//Not into an army that is merged away itself in the same moment
+	for (int i = 0; i < N; i++)
+	{
+		for (int k = 0; k < N; k++)
+		{
+			if (Out[i].MergeInto >= 0 && In.Armies[k].Id == Out[i].MergeInto && Out[k].MergeInto >= 0)
+			{
+				Out[i].MergeInto = -1;
+			}
+		}
+	}
+	for (int i = 0; i < N; i++)
+	{
+		const AigArmy& A = In.Armies[i];
+		AigArmyState* St = &B->Army[A.Id];
+		int Enemy = AIG_PowerNear( In, A.X, A.Y, kLocal, true );
+		bool Choose = false;
+		if (St->State == AIG_GATHER)
+		{
+			Choose = Enemy > 0 || In.Tick - St->Since >= kBeachWait;
+		}
+		else
+		{
+			//Is there still something to take?
+			bool Left = false;
+			for (int k = 0; k < In.NSpots && !Left; k++)
+			{
+				const AigSpot& S = In.Spots[k];
+				Left = ( S.Value > 0 || S.Power > 0 ) && AIG_Dist( S.X - St->X, S.Y - St->Y ) <= 2;
+			}
+			bool There = AIG_Dist( A.X - St->X, A.Y - St->Y ) <= kArrived;
+			if (There && A.Power == St->SeenOwn && Enemy == St->SeenEnemy)
+			{
+				St->Quiet++;
+			}
+			else
+			{
+				St->Quiet = 0;
+			}
+			St->SeenOwn = A.Power;
+			St->SeenEnemy = Enemy;
+			if (St->Quiet >= 25)
+			{//Nothing moves here any more: not again to this place for a while
+				Remember( B, St->X, St->Y, 4 * A.Power, In.Tick );
+			}
+			Choose = !Left || St->Quiet >= 25 || In.Tick - St->Since > kMarchMax;
+		}
+		if (Choose && !In.Peace && Out[i].MergeInto < 0)
+		{
+			//Nobody can go home, so the least bad place will do in the end
+			int T = ChooseTarget( B, In, A.Id, A.X, A.Y, A.Power, 110 );
+			for (int Percent = 70; T < 0 && Percent >= 0; Percent -= 35)
+			{
+				T = ChooseTarget( B, In, A.Id, A.X, A.Y, A.Power, Percent );
+			}
+			if (T >= 0)
+			{
+				Say( In, "landed army %d (%d) goes for %d,%d, value %d", A.Id, A.Power, In.Spots[T].X, In.Spots[T].Y, In.Spots[T].Value );
+				SetState( B, A.Id, AIG_ATTACK, In.Spots[T].X, In.Spots[T].Y, In.Tick );
+				St->Since = In.Tick;
+				St->StartPower = A.Power;
+			}
+			else if (St->State == AIG_ATTACK)
+			{
+				SetState( B, A.Id, AIG_GATHER, A.X, A.Y, In.Tick );
+			}
+		}
+		Out[i].State = St->State;
+		Out[i].X = St->X;
+		Out[i].Y = St->Y;
+	}
+}
+
+int AIG_ChooseCoast( const AigInput& In, const AigCoast* C, int N, int Power, int NearX, int NearY )
+{
+	int Best = -1;
+	int BestScore = 0;
+	for (int i = 0; i < N; i++)
+	{
+		if (!C[i].Free)
+		{
+			continue;
+		}
+		if (NearX >= 0)
+		{
+			int D = AIG_Dist( C[i].X - NearX, C[i].Y - NearY );
+			if (D <= 14 && 1000000 - D > BestScore && In.Distance( C[i].X, C[i].Y, NearX, NearY, In.User ) >= 0)
+			{
+				BestScore = 1000000 - D;
+				Best = i;
+			}
+			continue;
+		}
+		int Defence = AIG_PowerNear( In, C[i].X, C[i].Y, kLocal + 2, true );
+		if (Defence * 100 > Power * 60)
+		{//Whoever leaves a boat fights alone at first
+			continue;
+		}
+		//What can be reached from here?
+		int Value = 0;
+		int NearestD = 0x7FFFFFFF;
+		int Nearest = -1;
+		for (int k = 0; k < In.NSpots; k++)
+		{
+			const AigSpot& S = In.Spots[k];
+			int D = S.Value > 0 ? AIG_Dist( S.X - C[i].X, S.Y - C[i].Y ) : 1000;
+			if (D > 40)
+			{
+				continue;
+			}
+			int V = S.Value * ( S.Nation == In.TargetNation ? 2 : 1 );
+			Value += V * 20 / ( 10 + D );
+			if (S.Building && D < NearestD && In.Distance( C[i].X, C[i].Y, S.X, S.Y, In.User ) >= 0)
+			{
+				NearestD = D;
+				Nearest = k;
+			}
+		}
+		if (Nearest < 0)
+		{//A cliff, or another island
+			continue;
+		}
+		int Behind = AIG_PowerNear( In, In.Spots[Nearest].X, In.Spots[Nearest].Y, kTargetArea, true );
+		int P = Power > 0 ? Power : 1;
+		int Score = 1 + Value * 100 / ( 50 + 100 * Defence / P + 60 * ( Behind > 4 * P ? 4 * P : Behind ) / P );
+		if (Score > BestScore)
+		{
+			BestScore = Score;
+			Best = i;
+		}
+	}
+	return Best;
 }
 
 int AIG_MixPercent( int Class, const int* Own, const int* Enemy )

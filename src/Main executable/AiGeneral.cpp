@@ -44,11 +44,13 @@
 #include "EinfoClass.h"
 #include "AiDirector.h"
 #include "AiGeneral.h"
+#include "AiEconomy.h"
 
 extern City CITY[8];
 extern int tmtmt;
 extern int PeaceTimeLeft;
 extern word NPlayers;
+int AIG_FerryTarget( Brigade* BR, OneObject* Except );
 int GetTopology( int x, int y );
 bool FindNearestWall( int* x, int* y, byte NI );
 
@@ -77,6 +79,16 @@ static int EnemyClass[8][AIG_NCLASSES]; //enemy units per class
 static int Mix[8][AIG_NCLASSES];        //AIG_MixPercent of this AI cycle
 static bool MixAlternative[8];          //a missing class can be trained right now
 static int MixTick[8];
+static bool Away[8][AIG_MAXARMIES];     //landed on a foreign coast
+static int OverseasSince[8];            //-1 = there is an enemy to march to
+static int EnemyPower[8][8];            //fighting strength per enemy nation
+static int HomeUnits[8], HomePower[8];  //armies at home that wait
+static bool Embark[8];                  //soldiers go on board
+static int BoardClass[8];               //class of the next passenger
+static int BeachX[8], BeachY[8], BeachTick[8]; //landing place of the running operation
+static int BeachCount[8], BeachSince[8];
+#define AIG_MAXBAD 12
+static int BadPlace[8][AIG_MAXBAD], BadUntil[8][AIG_MAXBAD];
 
 //-------------------------------------------------------------------------//
 
@@ -138,6 +150,19 @@ void AIG_Reset( byte NI )
 	LastReport[NI] = 0;
 	memset( EnemyClass[NI], 0, sizeof( EnemyClass[NI] ) );
 	MixTick[NI] = -1;
+	memset( Away[NI], 0, sizeof( Away[NI] ) );
+	memset( EnemyPower[NI], 0, sizeof( EnemyPower[NI] ) );
+	OverseasSince[NI] = -1;
+	HomeUnits[NI] = 0;
+	HomePower[NI] = 0;
+	Embark[NI] = false;
+	BoardClass[NI] = 0;
+	BeachTick[NI] = -1;
+	BeachCount[NI] = 0;
+	BeachSince[NI] = 0;
+	memset( BadUntil[NI], 0, sizeof( BadUntil[NI] ) );
+	AIG_ResetFerries( NI );
+	AIE_Reset( NI );
 	ReadConfig();
 }
 
@@ -231,7 +256,7 @@ static int ValueOf( OneObject* OB )
 	return NM->Capture ? V : V / 3 + 1;
 }
 
-static int CellsBetween( int x1, int y1, int x2, int y2, void* )
+int AIG_CellsBetween( int x1, int y1, int x2, int y2, void* )
 {
 	int T1 = GetTopology( ( x1 << 8 ) + 128, ( y1 << 8 ) + 128 );
 	int T2 = GetTopology( ( x2 << 8 ) + 128, ( y2 << 8 ) + 128 );
@@ -256,6 +281,7 @@ static void CollectSpots( byte NI )
 	static int Best[AIG_MAXSPOTS]; //value of the object that gives the position
 	memset( Index, 0xFF, sizeof( Index ) );
 	memset( EnemyClass[NI], 0, sizeof( EnemyClass[NI] ) );
+	memset( EnemyPower[NI], 0, sizeof( EnemyPower[NI] ) );
 	int N = 0;
 	AigSpot* SP = Spots[NI];
 	byte Mask = NATIONS[NI].NMask;
@@ -282,6 +308,7 @@ static void CollectSpots( byte NI )
 		if (Class >= 0)
 		{
 			EnemyClass[NI][Class]++;
+			EnemyPower[NI][OB->NNUM] += Power;
 		}
 		int Tower = NM->Building && NM->Usage == TowerID && OB->Ready ? AIG_TowerPower() : 0;
 		int Value = ValueOf( OB );
@@ -317,6 +344,8 @@ static void CollectSpots( byte NI )
 	}
 	NSpots[NI] = N;
 }
+
+static void UpdateMix( City* CT, Nation* NT );
 
 static int CollectOwn( byte NI, int* OX, int* OY )
 {
@@ -383,12 +412,34 @@ static void UpdateRally( City* CT )
 		{
 			continue;
 		}
-		int D = CellsBetween( hx, hy, S.X, S.Y, 0 );
+		int D = AIG_CellsBetween( hx, hy, S.X, S.Y, 0 );
 		if (D >= 0 && D < BestD)
 		{
 			BestD = D;
 			Goal = GetTopology( ( S.X << 8 ) + 128, ( S.Y << 8 ) + 128 );
 		}
+	}
+	if (OverseasSince[NI] >= 0 && Goal < 0)
+	{//The army will leave by ferry: half way to the nearest beach
+		int Near = 0x7FFFFFFF;
+		for (int i = 0; i < NCost; i++)
+		{
+			int cx = COSTPL[i].xc >> 4;
+			int cy = COSTPL[i].yc >> 4;
+			int D = AIG_Dist( cx - hx, cy - hy );
+			if (D < Near && D >= 6 && COSTPL[i].Island == CT->MyIsland && AIG_CellsBetween( hx, hy, cx, cy, 0 ) >= 0)
+			{
+				Near = D;
+				Goal = GetTopology( ( ( hx + cx ) << 7 ) + 128, ( ( hy + cy ) << 7 ) + 128 );
+			}
+		}
+		if (Near > 40 || Goal < 0 || Goal >= NAreas || LinksDist[Home * NAreas + Goal] >= 0xFFFE)
+		{
+			return;
+		}
+		RallyX[NI] = TopMap[Goal].x >> 2;
+		RallyY[NI] = TopMap[Goal].y >> 2;
+		return;
 	}
 	int T = Home;
 	for (int n = 0; Goal >= 0 && n < 64 && T != Goal; n++)
@@ -469,11 +520,111 @@ static void Report( City* CT, const AigArmy* Arm, int NA )
 	LogLine( NI, t );
 }
 
-//Is this an army the general can lead at all?
+//Do the two places belong to different pieces of land? Walls do not count:
+//the ground map does not know them.
+static bool WaterBetween( int x1, int y1, int x2, int y2 )
+{
+	int N = AIG_Dist( x1 - x2, y1 - y2 ) * 4 + 1;
+	int Wet = 0;
+	for (int i = 0; i <= N; i++)
+	{
+		int tx = ( ( x1 * ( N - i ) + x2 * i ) << 2 ) / N;
+		int ty = ( ( y1 * ( N - i ) + y2 * i ) << 2 ) / N;
+		if (tx >= 0 && ty >= 0 && tx < WTopLx && ty < WTopLx && WTopRef[tx + ( ty << TopSH )] < 0xFFFE)
+		{
+			Wet++;
+		}
+	}
+	return Wet >= 4;
+}
+
+static bool Ordinary( AI_Army* AR )
+{
+	return AR->Enabled && !AR->SpecialOrder && AR->NExBrigs && AIG_HasBattleOrder( AR ) && AR->TopPos >= 0 && AR->TopPos < NAreas;
+}
+
+//Is this an army the general can lead from home?
 static bool Leadable( City* CT, AI_Army* AR )
 {
-	return AR->Enabled && !AR->SpecialOrder && AR->NExBrigs && AIG_HasBattleOrder( AR ) && AR->TopPos >= 0 && AR->TopPos < NAreas
-		&& CellsBetween( AR->x >> 8, AR->y >> 8, CT->CenterX >> 1, CT->CenterY >> 1, 0 ) >= 0;
+	return Ordinary( AR )
+		&& AIG_CellsBetween( AR->x >> 8, AR->y >> 8, CT->CenterX >> 1, CT->CenterY >> 1, 0 ) >= 0;
+}
+
+//Can any enemy town be reached on foot?
+static void UpdateOverseas( City* CT )
+{
+	int NI = CT->NI;
+	int hx = CT->CenterX >> 1;
+	int hy = CT->CenterY >> 1;
+	bool Enemy = false;
+	bool Reach = false;
+	for (int i = 0; i < NSpots[NI] && !Reach; i++)
+	{
+		const AigSpot& S = Spots[NI][i];
+		if (S.Building && S.Value > 0)
+		{
+			Enemy = true;
+			Reach = AIG_CellsBetween( hx, hy, S.X, S.Y, 0 ) >= 0;
+		}
+	}
+	if (Enemy && !Reach)
+	{//Behind a closed wall is not beyond the sea: is he on another island?
+		for (int i = 0; i < NSpots[NI] && !Reach; i++)
+		{
+			const AigSpot& S = Spots[NI][i];
+			if (S.Building && S.Value > 0)
+			{
+				Reach = !WaterBetween( hx, hy, S.X, S.Y );
+			}
+		}
+	}
+	if (!Enemy || Reach)
+	{
+		OverseasSince[NI] = -1;
+	}
+	else if (OverseasSince[NI] < 0)
+	{
+		OverseasSince[NI] = tmtmt;
+		RallyTick[NI] = -1;
+		LogLine( NI, "nobody can be reached on foot: port, ferries, landing" );
+	}
+}
+
+//When is the army strong enough to go on board, and when are enough gone?
+static void UpdateEmbark( City* CT, const AigArmy* Arm, int NA )
+{
+	int NI = CT->NI;
+	HomeUnits[NI] = 0;
+	HomePower[NI] = 0;
+	bool Danger = false;
+	for (int i = 0; i < NA; i++)
+	{
+		int S = Brain[NI].Army[Arm[i].Id].State;
+		if (S == AIG_GATHER)
+		{
+			HomeUnits[NI] += Arm[i].Units;
+			HomePower[NI] += Arm[i].Power;
+		}
+		Danger = Danger || S == AIG_DEFEND;
+	}
+	bool Go = Embark[NI];
+	int Need = 60 + ( tmtmt / 1000 > 60 ? 60 : tmtmt / 1000 );
+	if (!Go)
+	{
+		Go = HomeUnits[NI] >= Need;
+	}
+	if (HomeUnits[NI] < 15 || Danger || PeaceTimeLeft || OverseasSince[NI] < 0
+		|| AI_Directive[NI][AID_STANCE] == 1)
+	{
+		Go = false;
+	}
+	if (Go != Embark[NI])
+	{
+		Embark[NI] = Go;
+		char t[100];
+		sprintf( t, Go ? "embarkation starts, %d units ready" : "embarkation ends, %d units stay", HomeUnits[NI] );
+		LogLine( NI, t );
+	}
 }
 
 void AIG_City( City* CT )
@@ -491,11 +642,15 @@ void AIG_City( City* CT )
 
 	static AigArmy Arm[AIG_MAXARMIES];
 	static AigOrder Ord[AIG_MAXARMIES];
+	static AigArmy Far[AIG_MAXARMIES];
+	static AigOrder FarOrd[AIG_MAXARMIES];
 	static int OX[AIG_MAXOWN], OY[AIG_MAXOWN];
 
 	CollectSpots( byte( NI ) );
+	UpdateOverseas( CT );
 	UpdateRally( CT );
 	int NA = 0;
+	int NF = 0;
 	for (int i = 0; i < MaxArm && i < AIG_MAXARMIES; i++)
 	{
 		AI_Army* AR = CT->ARMS + i;
@@ -507,6 +662,16 @@ void AIG_City( City* CT )
 			Arm[NA].X = AR->x >> 8;
 			Arm[NA].Y = AR->y >> 8;
 			NA++;
+		}
+		Away[NI][i] = !Led[NI][i] && Ordinary( AR );
+		if (Away[NI][i])
+		{
+			Led[NI][i] = true;
+			ArmyStats( AR, &Far[NF] );
+			Far[NF].Id = i;
+			Far[NF].X = AR->x >> 8;
+			Far[NF].Y = AR->y >> 8;
+			NF++;
 		}
 	}
 
@@ -534,7 +699,7 @@ void AIG_City( City* CT )
 	for (int i = 0; i < NSpots[NI] && !Reachable; i++)
 	{
 		Reachable = Spots[NI][i].Value > 0
-			&& CellsBetween( RallyX[NI], RallyY[NI], Spots[NI][i].X, Spots[NI][i].Y, 0 ) >= 0;
+			&& AIG_CellsBetween( RallyX[NI], RallyY[NI], Spots[NI][i].X, Spots[NI][i].Y, 0 ) >= 0;
 	}
 	if (!Reachable && NSpots[NI] && !In.Peace)
 	{
@@ -546,7 +711,7 @@ void AIG_City( City* CT )
 			{
 				int x = ( wx >> 8 ) + ( RallyX[NI] - ( wx >> 8 ) ) * k / 16;
 				int y = ( wy >> 8 ) + ( RallyY[NI] - ( wy >> 8 ) ) * k / 16;
-				if (CellsBetween( RallyX[NI], RallyY[NI], x, y, 0 ) >= 0)
+				if (AIG_CellsBetween( RallyX[NI], RallyY[NI], x, y, 0 ) >= 0)
 				{
 					In.WallX = x;
 					In.WallY = y;
@@ -554,15 +719,44 @@ void AIG_City( City* CT )
 			}
 		}
 	}
-	In.Distance = &CellsBetween;
+	In.Distance = &AIG_CellsBetween;
 	In.User = B;
 	In.Log = &CoreLog;
 	AIG_Think( B, In, Ord );
+	UpdateEmbark( CT, Arm, NA );
+	if (NF)
+	{
+		In.Armies = Far;
+		In.NArmies = NF;
+		AIG_ThinkAway( B, In, FarOrd );
+	}
 
 	if (tmtmt < LastReport[NI] || tmtmt - LastReport[NI] >= 1500)
 	{
 		LastReport[NI] = tmtmt;
 		Report( CT, Arm, NA );
+		char t[300];
+		AIE_Report( CT, t );
+		LogLine( NI, t );
+		if (OverseasSince[NI] >= 0 || NF)
+		{
+			int Units = 0;
+			for (int i = 0; i < NF; i++)
+			{
+				Units += Far[i].Units;
+			}
+			sprintf( t, "overseas: nobody in reach on foot %d, embarking %d, ferries wanted %d, landed armies %d with %d units",
+				OverseasSince[NI] >= 0 ? 1 : 0, Embark[NI] ? 1 : 0, AIG_FerriesWanted( CT ), NF, Units );
+			LogLine( NI, t );
+		}
+	}
+	for (int i = 0; i < NF; i++)
+	{
+		if (FarOrd[i].MergeInto >= 0 && !AIG_InBattle( CT->ARMS + Far[i].Id ))
+		{
+			AIG_MergeArmies( CT, FarOrd[i].MergeInto, Far[i].Id );
+			Led[NI][Far[i].Id] = false;
+		}
 	}
 	for (int i = 0; i < NA; i++)
 	{
@@ -572,6 +766,228 @@ void AIG_City( City* CT )
 			Led[NI][Arm[i].Id] = false;
 		}
 	}
+}
+
+bool AIG_Overseas( byte NI )
+{
+	return NI < 7 && AIG_Active( NI ) && OverseasSince[NI] >= 0;
+}
+
+int AIG_FerriesWanted( City* CT )
+{
+	int NI = CT->NI;
+	if (OverseasSince[NI] < 0)
+	{
+		return 0;
+	}
+	//The first one early: it takes a while to get to the beach
+	int Want = 1 + HomeUnits[NI] / 90;
+	return Want > 4 ? 4 : Want;
+}
+
+bool AIG_Embarking( City* CT )
+{
+	return Embark[CT->NI];
+}
+
+OneObject* AIG_NextPassenger( City* CT )
+{
+	int NI = CT->NI;
+	if (!Embark[NI])
+	{
+		return 0;
+	}
+	//One of each kind in turn: every ferry carries a mixed force
+	for (int n = 0; n < AIG_NCLASSES; n++)
+	{
+		int Class = BoardClass[NI];
+		BoardClass[NI] = ( Class + 1 ) % AIG_NCLASSES;
+		for (int a = 0; a < MaxArm && a < AIG_MAXARMIES; a++)
+		{
+			AI_Army* AR = CT->ARMS + a;
+			if (!AR->Enabled || !Led[NI][a] || Away[NI][a] || Brain[NI].Army[a].State != AIG_GATHER)
+			{
+				continue;
+			}
+			for (int b = 0; b < AR->NExBrigs; b++)
+			{
+				Brigade* BR = AR->ExBrigs[b].Brig;
+				//From the end: officer and drummer are the first members
+				for (int j = BR ? BR->NMemb - 1 : -1; j >= 0; j--)
+				{
+					OneObject* OB = BR->Memb[j] != 0xFFFF ? Group[BR->Memb[j]] : 0;
+					if (OB && OB->Serial == BR->MembSN[j] && !OB->Sdoxlo && !OB->UnlimitedMotion
+						&& AIG_ClassOf( OB->newMons ) == Class)
+					{
+						return OB;
+					}
+				}
+			}
+		}
+	}
+	return 0;
+}
+
+bool AIG_IsBadBeach( City* CT, int Place )
+{
+	for (int i = 0; i < AIG_MAXBAD; i++)
+	{
+		if (BadUntil[CT->NI][i] > tmtmt && BadPlace[CT->NI][i] == Place)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void AIG_BadBeach( City* CT, int Place )
+{
+	int NI = CT->NI;
+	if (Place < 0 || Place >= NCost)
+	{
+		return;
+	}
+	int Slot = 0;
+	for (int i = 1; i < AIG_MAXBAD; i++)
+	{
+		Slot = BadUntil[NI][i] < BadUntil[NI][Slot] ? i : Slot;
+	}
+	BadPlace[NI][Slot] = Place;
+	BadUntil[NI][Slot] = tmtmt + 8000;
+	if (( COSTPL[Place].xc >> 4 ) == BeachX[NI] && ( COSTPL[Place].yc >> 4 ) == BeachY[NI])
+	{//Then the others need not come here either
+		BeachTick[NI] = -1;
+	}
+	LogLine( NI, "a ferry cannot get to its beach and tries another one" );
+}
+
+static int WaterArea( int x, int y )
+{
+	for (int r = 0; r < 8; r++)
+	{
+		for (int j = 0; j < Rarr[r].N; j++)
+		{
+			int xx = x + Rarr[r].xi[j];
+			int yy = y + Rarr[r].yi[j];
+			if (xx >= 0 && yy >= 0 && xx < WTopLx && yy < WTopLx && WTopRef[xx + ( yy << TopSH )] < GTOP[1].NAreas)
+			{
+				return WTopRef[xx + ( yy << TopSH )];
+			}
+		}
+	}
+	return -1;
+}
+
+bool AIG_SeaWay( int x1, int y1, int x2, int y2 )
+{
+	int A = WaterArea( x1, y1 );
+	int B = WaterArea( x2, y2 );
+	return A >= 0 && B >= 0 && ( A == B || GTOP[1].MotionLinks[A * GTOP[1].NAreas + B] < 0xFFFE );
+}
+
+int AIG_LandingPlace( City* CT, OneObject* Ferry, int Waited )
+{
+	int NI = CT->NI;
+	static AigCoast* Coast = 0;
+	static int MaxCoast = 0;
+	int N = NCost;
+	if (N > MaxCoast)
+	{
+		MaxCoast = N + 64;
+		Coast = (AigCoast*) realloc( Coast, MaxCoast * sizeof( AigCoast ) );
+	}
+	for (int i = 0; i < N; i++)
+	{
+		Coast[i].X = COSTPL[i].xc >> 4;
+		Coast[i].Y = COSTPL[i].yc >> 4;
+		Coast[i].Free = COSTPL[i].Access && COSTPL[i].Island != CT->MyIsland
+			&& ( COSTPL[i].Transport == 0xFFFF || COSTPL[i].Transport == 0 || COSTPL[i].Transport == Ferry->Index )
+			&& !AIG_IsBadBeach( CT, i )
+			&& AIG_SeaWay( Ferry->RealX >> 10, Ferry->RealY >> 10, COSTPL[i].xw >> 2, COSTPL[i].yw >> 2 );
+	}
+	//Places that other ferries of ours are heading for
+	for (int b = 0; b < MaxBrig; b++)
+	{
+		int P = AIG_FerryTarget( CT->Brigs + b, Ferry );
+		if (P >= 0 && P < N)
+		{
+			Coast[P].Free = 0;
+		}
+	}
+	AigInput In;
+	memset( &In, 0, sizeof( In ) );
+	In.Tick = tmtmt;
+	In.Difficulty = CT->Difficulty;
+	In.TargetNation = AID_PreferredEnemy( byte( NI ) );
+	In.Spots = Spots[NI];
+	In.NSpots = NSpots[NI];
+	In.Distance = &AIG_CellsBetween;
+	int Power = Ferry->NInside * 16;
+	int P = -1;
+	if (BeachTick[NI] >= 0 && tmtmt >= BeachTick[NI] && tmtmt - BeachTick[NI] < 3000)
+	{
+		P = AIG_ChooseCoast( In, Coast, N, Power, BeachX[NI], BeachY[NI] );
+	}
+	if (P < 0)
+	{
+		//The first ferry decides for the whole wave
+		int Dare = 2 + ( Waited > 0 ? Waited / 800 : 0 );
+		P = AIG_ChooseCoast( In, Coast, N, Power * ( Dare > 20 ? 20 : Dare ), -1, -1 );
+		if (P >= 0)
+		{
+			BeachX[NI] = Coast[P].X;
+			BeachY[NI] = Coast[P].Y;
+			BeachTick[NI] = tmtmt;
+			char t[100];
+			sprintf( t, "landing at %d,%d, %d on board of the first ferry", BeachX[NI], BeachY[NI], int( Ferry->NInside ) );
+			LogLine( NI, t );
+		}
+	}
+	return P;
+}
+
+bool AIG_LandedReady( City* CT )
+{
+	int NI = CT->NI;
+	int N = CT->Settlers.NMemb;
+	if (N != BeachCount[NI] || tmtmt < BeachSince[NI])
+	{
+		BeachCount[NI] = N;
+		BeachSince[NI] = tmtmt;
+	}
+	return N && ( N >= 80 || tmtmt - BeachSince[NI] >= 80 );
+}
+
+void AIG_Note( byte NI, const char* Text )
+{
+	LogLine( NI, Text );
+}
+
+int AIG_Mix( City* CT, int Class )
+{
+	UpdateMix( CT, CT->Nat );
+	return Class >= 0 && Class < AIG_NCLASSES ? Mix[CT->NI][Class] : 0;
+}
+
+int AIG_StrengthPercent( City* CT )
+{
+	int NI = CT->NI;
+	Nation* NT = CT->Nat;
+	int Own = 0;
+	for (int u = 0; u < NT->NMon && u < 2048; u++)
+	{
+		if (CT->UnitAmount[u])
+		{
+			Own += CT->UnitAmount[u] * AIG_UnitPower( AIG_ClassOf( NT->Mon[u]->newMons ), NT->Mon[u]->MoreCharacter->Life );
+		}
+	}
+	int Enemy = 600; //he surely has something we do not know of
+	for (int e = 0; e < 7; e++)
+	{
+		Enemy = EnemyPower[NI][e] > Enemy ? EnemyPower[NI][e] : Enemy;
+	}
+	int P = Own / 10 * 100 / ( Enemy / 10 );
+	return P > 1000 ? 1000 : P;
 }
 
 void AIG_ArmyCreated( City* CT, int Id )
@@ -584,7 +1000,7 @@ void AIG_ArmyCreated( City* CT, int Id )
 bool AIG_RaidDue( City* CT )
 {
 	int NI = CT->NI;
-	return CT->Difficulty && !PeaceTimeLeft && ( tmtmt < LastRaid[NI] || tmtmt - LastRaid[NI] >= kRaidPause );
+	return CT->Difficulty && !PeaceTimeLeft && OverseasSince[NI] < 0 && ( tmtmt < LastRaid[NI] || tmtmt - LastRaid[NI] >= kRaidPause );
 }
 
 void AIG_RaidStarted( City* CT )
@@ -641,8 +1057,7 @@ bool AIG_ArmyStep( AI_Army* ARM )
 	int Id = int( ARM - ARM->CT->ARMS );
 	if (!St)
 	{
-		//Not assigned yet: wait for the next AIG_City. Armies that cannot be
-		//led (another island) are left to the old logic.
+		//Not assigned yet: wait for the next AIG_City
 		if (!AIG_Active( byte( NI ) ) || ARM->SpecialOrder)
 		{
 			return false;
@@ -652,7 +1067,7 @@ bool AIG_ArmyStep( AI_Army* ARM )
 			ARM->Parad();
 			return true;
 		}
-		return Leadable( ARM->CT, ARM );
+		return Ordinary( ARM );
 	}
 
 	//The armies take turns

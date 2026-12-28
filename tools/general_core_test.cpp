@@ -485,6 +485,55 @@ int main( int argc, char** )
 	Check( "random wars: never bleeds out", Bled == 0 );
 	Check( "random wars: nearly all won", Won >= Wars * 95 / 100 );
 
+	//--- landed troops: no way home, no rally point
+	Init( &W );
+	W.Tick = 5000;
+	AddSpot( &W, 60, 20, 300, 0, 100 );
+	W.Spot[0].Building = 1;
+	AddSpot( &W, 80, 60, 9000, 0, 100 );
+	W.Spot[1].Building = 1;
+	AddArmy( &W, 50, 20, 40, 600 );
+	AddArmy( &W, 52, 21, 30, 400 );
+	W.In.Tick = W.Tick;
+	W.In.Spots = W.Spot;
+	W.In.NSpots = W.NSpot;
+	W.In.Armies = W.Army;
+	W.In.NArmies = 2;
+	W.In.Distance = &WorldDist;
+	W.In.User = &W;
+	W.In.Log = &WorldLog;
+	AigOrder O[4];
+	AIG_ThinkAway( &W.B, W.In, O );
+	Check( "landed: the smaller army joins the bigger one", O[1].MergeInto == W.Army[0].Id && O[0].MergeInto < 0 );
+	Check( "landed: waits a moment for the others", O[0].State == AIG_GATHER && O[0].X == 50 && O[0].Y == 20 );
+	W.In.NArmies = 1;
+	W.Army[0].Power = 1000;
+	W.In.Tick += 500;
+	AIG_ThinkAway( &W.B, W.In, O );
+	Check( "landed: then takes the weak place", O[0].State == AIG_ATTACK && O[0].X == 60 );
+	W.NSpot = W.In.NSpots = 2;
+	W.Spot[0].Value = W.Spot[0].Power = 0;
+	W.In.Tick += 64;
+	AIG_ThinkAway( &W.B, W.In, O );
+	Check( "landed: goes on even against odds", O[0].State == AIG_ATTACK && O[0].X == 80 );
+	W.Spot[1].Value = W.Spot[1].Power = 0;
+	W.In.Tick += 64;
+	AIG_ThinkAway( &W.B, W.In, O );
+	Check( "landed: stays when all is done", O[0].State == AIG_GATHER );
+
+	//--- landing places
+	W.Spot[0].Value = W.Spot[1].Value = 100;
+	W.Spot[0].Power = 300;
+	W.Spot[1].Power = 5000;
+	AigCoast C[4] = { { 78, 60, 1 }, { 48, 20, 1 }, { 47, 23, 1 }, { 55, 20, 0 } };
+	int P1 = AIG_ChooseCoast( W.In, C, 4, 1500, -1, -1 );
+	Check( "coast: not into the enemy army, only free places", P1 == 1 || P1 == 2 );
+	C[P1].Free = 0;
+	int P2 = AIG_ChooseCoast( W.In, C, 4, 1500, C[P1].X, C[P1].Y );
+	Check( "coast: the second ferry lands next to the first", P2 == 3 - P1 );
+	W.Island = 55;
+	Check( "coast: no place from which nothing can be reached", AIG_ChooseCoast( W.In, C + 2, 1, 100000, -1, -1 ) < 0 );
+
 	//--- unit ratings
 	Check( "a cannon counts, a pikeman counts less", AIG_UnitPower( AIG_ART, 25000 ) > 4 * AIG_UnitPower( AIG_MELEE, 95 ) );
 	Check( "cavalry goes for guns, not for pikes", AIG_TargetWeight( AIG_LIGHTCAV, AIG_ART ) < AIG_TargetWeight( AIG_LIGHTCAV, AIG_MELEE ) );

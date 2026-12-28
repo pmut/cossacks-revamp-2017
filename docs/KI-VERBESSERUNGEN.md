@@ -141,5 +141,4 @@ Spielschleife ◀─Werte── Hintergrund-Thread ◀──────── J
   verstärkt oder bremst deren Wünsche, er ersetzt sie nicht.
 - Das Modell verbessert, **was** die KI tut (wann angreifen, wen, mit wie
   vielen), nicht wie gut die Einheiten im Gefecht geführt werden.
-- Seelandungen der KI berücksichtigen weiterhin nur Spieler 0.
 - Missionen und Kampagnen sind bewusst ausgenommen.

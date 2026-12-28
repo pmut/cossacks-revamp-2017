@@ -557,6 +557,10 @@ public:
 	void AddUpgr( word NIN, word prod, word per );
 	void EnumProp();
 	void ProcessCreation();
+	//One step of the present building project
+	void StepProject();
+	//Finds a place and starts the building at once (AiEconomy.cpp)
+	bool BuildNow( word NIndex );
 	void HelpMe( word ID );
 	void HandleFly();
 	word FindNeedProject();

@@ -141,6 +141,21 @@ int AIG_TowerPower();
 //Decides for all armies; Out[i] belongs to In.Armies[i]
 void AIG_Think( AigBrain* B, const AigInput& In, AigOrder* Out );
 
+//Troops that landed on a foreign coast. There is no way back and no rally
+//point: they collect for a moment, then take one place after the other.
+//Out[i].State is GATHER (stay) or ATTACK, MergeInto as in AIG_Think.
+void AIG_ThinkAway( AigBrain* B, const AigInput& In, AigOrder* Out );
+
+//A place on the coast where troops can land
+struct AigCoast
+{
+	int X, Y;       //cells
+	int Free;       //can be used now
+};
+//Best place to land for an army of this strength, or -1. NearX/NearY >= 0:
+//others of the same operation land there, stay close to them.
+int AIG_ChooseCoast( const AigInput& In, const AigCoast* C, int N, int Power, int NearX, int NearY );
+
 int AIG_Dist( int dx, int dy );
 //Enemy strength around a place
 int AIG_PowerNear( const AigInput& In, int x, int y, int r, bool WithTowers );

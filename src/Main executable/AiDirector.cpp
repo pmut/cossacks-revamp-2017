@@ -303,6 +303,10 @@ bool AID_NavalMode( byte NI )
 	{
 		return true;
 	}
+	if (AIG_Overseas( NI ))
+	{//Every way to the enemy goes over water
+		return true;
+	}
 	EnemyInfo* EIN = GNFO.EINF[NI];
 	return EIN && EIN->ShipsForce >= kAID_EnemyFleet;
 }
@@ -364,8 +368,13 @@ int AID_NavalProgramme( City* CT, int NPR )
 		}
 	}
 
+	//Only because the enemy lives on another island, or is the coast attacked?
+	EnemyInfo* EIN = GNFO.EINF[NI];
+	const bool AtSea = AID_NavalTick[NI] >= 0 || ( EIN && EIN->ShipsForce >= kAID_EnemyFleet );
+
 	//1. A port, first of all, and a second one later
-	if (PortUID >= 0 && CT->UnitAmount[PortUID] < 2 && !CT->PresentProject)
+	//(for the general's nations AIE_Urgent does it)
+	if (!AIG_Active( NI ) && PortUID >= 0 && CT->UnitAmount[PortUID] < 2 && !CT->PresentProject)
 	{
 		word prid = CT->PRPIndex[PortUID];
 		if (prid != 0xFFFF && ( CT->UnitAmount[PortUID] == 0 || CT->Prop[prid].Percent <= 50 ))
@@ -386,7 +395,7 @@ int AID_NavalProgramme( City* CT, int NPR )
 				continue;
 			}
 			word prid = CT->PRPIndex[u];
-			if (prid != 0xFFFF && CT->UnitAmount[u] < 10 && CT->Prop[prid].Percent <= 60)
+			if (prid != 0xFFFF && CT->UnitAmount[u] < ( AtSea ? 10 : 6 ) && CT->Prop[prid].Percent <= ( AtSea ? 60 : 30 ))
 			{
 				NPR = AID_PushProject( CT, NPR, prid, false );
 			}
@@ -409,7 +418,7 @@ int AID_NavalProgramme( City* CT, int NPR )
 	}
 
 	//4. Towers and artillery against landings and ships
-	if (CannonState != 1)
+	if (CannonState != 1 && AtSea)
 	{
 		if (TowerUID >= 0 && CT->UnitAmount[TowerUID] < 10 && !CT->PresentProject)
 		{
