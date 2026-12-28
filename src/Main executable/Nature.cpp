@@ -562,6 +562,26 @@ void ClearUniCash();
 void GetCorrectMoney( byte NI, int* MONEY );
 extern byte PlayGameMode;
 bool AiBridge_HudText( char* Buf, int Len );
+
+//1234567 -> 1.234.567. Buf needs room for 16 characters.
+static void GroupDigits( char* Buf, int Value )
+{
+	char Plain[16];
+	sprintf( Plain, "%d", Value );
+	int Len = strlen( Plain );
+	int First = Plain[0] == '-' ? 1 : 0;
+	int n = 0;
+	for (int i = 0; i < Len; i++)
+	{
+		if (i > First && ( Len - i ) % 3 == 0)
+		{
+			Buf[n++] = '.';
+		}
+		Buf[n++] = Plain[i];
+	}
+	Buf[n] = 0;
+}
+
 void ShowRMap()
 {
 	if (PlayGameMode == 1)return;
@@ -583,7 +603,12 @@ void ShowRMap()
 	GetCorrectMoney( NatRefTBL[MyNation], MON );
 	for (int i = 0; i < 6; i++)
 	{
-		sprintf( gg, "%d", MON[i] );
+		GroupDigits( gg, MON[i] );
+		if (GetRLCStrWidth( gg, &SmallWhiteFont ) > 72)
+		{//From a billion on without dots: 999.999.999 is 69 pixels wide and
+			//just fits next to the label "STONE:"
+			sprintf( gg, "%d", MON[i] );
+		}
 		ShowString( x0 + xit[i] - GetRLCStrWidth( gg, &SmallWhiteFont ), 3 + 1, gg, &SmallWhiteFont );
 	};
 
