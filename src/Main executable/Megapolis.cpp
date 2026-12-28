@@ -6687,6 +6687,7 @@ void AIG_FormationSendTo( AI_Army* ARM, int px, int py, int dirx, int diry )
 //with the others at the rally point
 static void AIG_FormArmy( City* CT )
 {
+	AIG_SortUnits( CT );
 	if ( CT->FreeArmy.NMemb )
 	{
 		CT->FreeArmy.RemoveObjects( CT->FreeArmy.NMemb, &CT->Agressors );

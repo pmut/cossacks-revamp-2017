@@ -46,6 +46,7 @@
 #include "AiDirector.h"
 #include "AiGeneral.h"
 #include "AiEconomy.h"
+#include "AiOutpost.h"
 
 extern int tmtmt;
 extern byte CannonState;
@@ -92,6 +93,7 @@ static int MaxTowers( City* CT );
 static int WoodGone[8];                 //workers that found no wood / stone
 static int StoneGone[8];
 static int StoreSearch[8];              //next search for a storehouse place
+static int RescueNote[8];               //last line in the log about a lost town
 static int PortRing[8], PortPos[8], PortPass[8], PortWait[8];
 static int NPeasants[8], NIdleProducers[8], NProducers[8];
 
@@ -110,6 +112,7 @@ void AIE_Reset( byte NI )
 	WoodGone[NI] = 0;
 	StoneGone[NI] = 0;
 	StoreSearch[NI] = 0;
+	RescueNote[NI] = -1;
 	PortRing[NI] = 0;
 	PortPos[NI] = 0;
 	PortPass[NI] = 0;
@@ -346,7 +349,7 @@ void AIE_Peasants( City* CT )
 			continue;
 		}
 		NPeasants[NI]++;
-		if (OB->Sdoxlo || OB->Hidden || OB->LocalOrder || OB->UnlimitedMotion || OB->InArmy)
+		if (OB->Sdoxlo || OB->Hidden || OB->LocalOrder || OB->UnlimitedMotion || OB->InArmy || AIO_IsPioneer( OB ))
 		{
 			Idle[MID] = 0;
 			continue;
@@ -792,11 +795,12 @@ static void NewStore( City* CT )
 
 //A place for a building near a cell of 128 pixels, also where the enemy is
 //in sight. Leaves no "unusable" marks behind like the original search.
-static bool FindSpot( City* CT, word NIndex, int cx, int cy, int r0, int r1, int* Tests, int* x, int* y )
+//From: ground area it must be reachable from, -1 = the town
+static bool FindSpot( City* CT, word NIndex, int cx, int cy, int r0, int r1, int* Tests, int* x, int* y, int From = -1 )
 {
 	int NI = CT->NI;
 	NewMonster* NM = CT->Nat->Mon[NIndex]->newMons;
-	int Home = GetTopology( CT->CenterX << 7, CT->CenterY << 7 );
+	int Home = From >= 0 ? From : GetTopology( CT->CenterX << 7, CT->CenterY << 7 );
 	int MaxX = msx >> 2;
 	int MaxY = msy >> 2;
 	for (int r = r0; r <= r1 && r < RRad; r++)
@@ -864,14 +868,18 @@ static int CountTowers( City* CT )
 			N += CT->UnitAmount[u];
 		}
 	}
-	return N;
+	//Those of the forward base are counted there
+	N -= AIO_Towers( byte( CT->NI ) );
+	return N < 0 ? 0 : N;
 }
 
 static int MaxTowers( City* CT )
 {
 	int Max = CT->Difficulty ? 2 + NPeasants[CT->NI] / 40 : 3;
-	const int Cap = AID_NavalThreat( byte( CT->NI ) ) || AID_UnderAttack( byte( CT->NI ) ) ? 18 : 10;
-	if (Cap == 18)
+	const bool Danger = AID_NavalThreat( byte( CT->NI ) ) || AID_UnderAttack( byte( CT->NI ) );
+	//Every tower makes the next one dearer: leave some for the forward base
+	const int Cap = Danger ? ( CT->Difficulty ? 13 : 18 ) : 9;
+	if (Danger)
 	{
 		Max += 6;
 	}
@@ -880,12 +888,9 @@ static int MaxTowers( City* CT )
 	return XRESRC( CT->NI, GoldID ) < 5000 && Max > 4 ? 4 : Max;
 }
 
-//Which building needs a tower most? The original looked only for places
-//without an enemy near, so a town under siege never got one.
-bool AIE_FindTowerPlace( City* CT, word NIndex, int* x, int* y )
+//Positions of all own towers, for FindSpot
+static void CollectTowers( int NI )
 {
-	int NI = CT->NI;
-	EnemyInfo* EIN = GNFO.EINF[NI];
 	NPORTS = 0;
 	int NU = NtNUnits[NI];
 	word* Units = NatList[NI];
@@ -899,6 +904,115 @@ bool AIE_FindTowerPlace( City* CT, word NIndex, int* x, int* y )
 			NPORTS++;
 		}
 	}
+}
+
+int AIE_KindOf( City* CT, word NIndex )
+{
+	Nation* NT = CT->Nat;
+	NewMonster* NM = NT->Mon[NIndex]->newMons;
+	if (!NM->Building)
+	{
+		return AIE_OTHER;
+	}
+	if (NM->Usage == TowerID)
+	{
+		return AIE_TOWER;
+	}
+	if (NM->Usage == ArtDepoID)
+	{
+		return AIE_GUNS;
+	}
+	if (!AID_IsArmyProducer( NT, NIndex ))
+	{
+		return AIE_OTHER;
+	}
+	int Riders = 0;
+	int Foot = 0;
+	for (int j = 0; j < NT->PACount[NIndex]; j++)
+	{
+		int C = AIG_ClassOf( NT->Mon[NT->PAble[NIndex][j]]->newMons );
+		if (C == AIG_LIGHTCAV || C == AIG_HEAVYCAV || C == AIG_DRAGOON)
+		{
+			Riders++;
+		}
+		else if (C >= 0)
+		{
+			Foot++;
+		}
+	}
+	return Riders > Foot ? AIE_HORSE : ( Foot ? AIE_FOOT : AIE_OTHER );
+}
+
+int AIE_BaseBuilding( City* CT, int Kind )
+{
+	Nation* NT = CT->Nat;
+	int Best = -1;
+	int BestScore = 0;
+	for (int u = 0; u < NT->NMon && u < 2048; u++)
+	{
+		GeneralObject* GO = NT->Mon[u];
+		if (!GO->newMons->Building || !GO->Enabled || GO->ManualDisable || AIE_KindOf( CT, word( u ) ) != Kind
+			|| !BuiltByPeasants( CT, word( u ) ))
+		{
+			continue;
+		}
+		const int Cost = CostPercent( byte( CT->NI ), word( u ) );
+		if (Cost > ( Kind == AIE_GUNS ? 40 : 90 ))
+		{
+			continue;
+		}
+		//More kinds of soldiers that can be trained at once, then the price
+		int Score = 101 - Cost;
+		for (int j = 0; j < NT->PACount[u]; j++)
+		{
+			GeneralObject* S = NT->Mon[NT->PAble[u][j]];
+			Score += Kind != AIE_TOWER && S->Enabled && AID_IsArmyUnit( S ) ? 40 : 0;
+		}
+		if (Score > BestScore)
+		{
+			BestScore = Score;
+			Best = u;
+		}
+	}
+	return Best;
+}
+
+int AIE_PlaceAt( City* CT, word NIndex, int cx, int cy, int r0, int r1 )
+{
+	int From = -1;
+	int bx, by;
+	if (AIO_Place( byte( CT->NI ), &bx, &by ))
+	{
+		From = AIG_TopAt( bx, by );
+	}
+	if (From < 0)
+	{
+		return -1;
+	}
+	CollectTowers( CT->NI );
+	int x, y;
+	int Tests = 100;
+	if (!FindSpot( CT, NIndex, cx, cy, r0, r1, &Tests, &x, &y, From ))
+	{
+		return -1;
+	}
+	int IDX = SmartCreationUnit( byte( CT->NI ), NIndex, x, y );
+	if (IDX >= 0)
+	{
+		CT->UnitAmount[NIndex]++;
+	}
+	return IDX;
+}
+
+//Which building needs a tower most? The original looked only for places
+//without an enemy near, so a town under siege never got one.
+bool AIE_FindTowerPlace( City* CT, word NIndex, int* x, int* y )
+{
+	int NI = CT->NI;
+	EnemyInfo* EIN = GNFO.EINF[NI];
+	CollectTowers( NI );
+	int NU = NtNUnits[NI];
+	word* Units = NatList[NI];
 	static const int kAnchors = 4;
 	int AX[kAnchors], AY[kAnchors], AS[kAnchors];
 	for (int k = 0; k < kAnchors; k++)
@@ -910,7 +1024,8 @@ bool AIE_FindTowerPlace( City* CT, word NIndex, int* x, int* y )
 	for (int i = 0; i < NU; i++)
 	{
 		OneObject* OB = Units[i] != 0xFFFF ? Group[Units[i]] : NULL;
-		if (!OB || OB->NNUM != NI || OB->Sdoxlo || !OB->NewBuilding || !OB->Ready || OB->newMons->Wall)
+		if (!OB || OB->NNUM != NI || OB->Sdoxlo || !OB->NewBuilding || !OB->Ready || OB->newMons->Wall
+			|| AIO_Near( byte( NI ), OB->RealX >> 12, OB->RealY >> 12 ))
 		{
 			continue;
 		}
@@ -1306,6 +1421,12 @@ static void Rescue( City* CT )
 	}
 	if (!Site && ( Town < 0 || CostPercent( byte( NI ), word( Town ) ) > 100 ))
 	{
+		if (RescueNote[NI] < 0 || tmtmt - RescueNote[NI] > 6000)
+		{
+			RescueNote[NI] = tmtmt;
+			AIG_Note( byte( NI ), Town < 0 ? "the town is lost, and a new one cannot be built (not available)"
+				: "the town is lost, and a new one is too expensive" );
+		}
 		return;
 	}
 	OneObject* Free = NULL;
@@ -1510,6 +1631,11 @@ void AIE_Expand( City* CT )
 	static const int MaxHands[4] = { 100, 180, 240, 300 };
 	const int Limit = MaxHands[CT->Difficulty > 3 ? 3 : CT->Difficulty];
 	const bool Room = NT->NFarms > NT->NGidot + 1;
+	//Barracks at the forward base come first: they get the last places in the
+	//houses, and money also while the others have to save
+	const bool Front = AIO_Ready( byte( NI ) );
+	const bool HomeRoom = !Front || NT->NFarms > NT->NGidot + 40;
+	const int FrontBudget = XRESRC( NI, FoodID ) < 1500 || !( ( tmtmt >> 3 ) & 15 ) ? 0 : ( Budget > 25 ? Budget : 25 );
 
 	static short Chosen[2048];      //soldier per kind of building; -2 = not decided
 	static word Busy[2048];
@@ -1556,7 +1682,15 @@ void AIE_Expand( City* CT )
 					OB->Produce( P );
 				}
 			}
-			else if (Budget)
+			else if (Front && AIO_Near( byte( NI ), OB->RealX >> 12, OB->RealY >> 12 ))
+			{
+				int S = FrontBudget ? ChooseSoldier( CT, B, FrontBudget ) : -1;
+				if (S >= 0)
+				{
+					OB->Produce( word( S ) );
+				}
+			}
+			else if (Budget && HomeRoom)
 			{
 				if (Chosen[B] == -2 || ( Chosen[B] >= 0 && CostPercent( byte( NI ), word( Chosen[B] ) ) > Budget ))
 				{

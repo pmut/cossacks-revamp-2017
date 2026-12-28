@@ -526,13 +526,61 @@ int main( int argc, char** )
 	W.Spot[0].Power = 300;
 	W.Spot[1].Power = 5000;
 	AigCoast C[4] = { { 78, 60, 1 }, { 48, 20, 1 }, { 47, 23, 1 }, { 55, 20, 0 } };
-	int P1 = AIG_ChooseCoast( W.In, C, 4, 1500, -1, -1 );
+	int P1 = AIG_ChooseCoast( W.In, 0, C, 4, 1500, -1, -1, 14 );
 	Check( "coast: not into the enemy army, only free places", P1 == 1 || P1 == 2 );
 	C[P1].Free = 0;
-	int P2 = AIG_ChooseCoast( W.In, C, 4, 1500, C[P1].X, C[P1].Y );
+	int P2 = AIG_ChooseCoast( W.In, 0, C, 4, 1500, C[P1].X, C[P1].Y, 14 );
 	Check( "coast: the second ferry lands next to the first", P2 == 3 - P1 );
 	W.Island = 55;
-	Check( "coast: no place from which nothing can be reached", AIG_ChooseCoast( W.In, C + 2, 1, 100000, -1, -1 ) < 0 );
+	Check( "coast: no place from which nothing can be reached", AIG_ChooseCoast( W.In, 0, C + 2, 1, 100000, -1, -1, 14 ) < 0 );
+
+	W.Island = 0;
+	W.Spot[0].Power = 0;
+	W.NSpot = W.In.NSpots = 1;
+	AigCoast Bay[2] = { { 58, 20, 1 }, { 48, 20, 1 } };
+	Check( "coast: lands where there is room for a base", AIG_ChooseCoast( W.In, 0, Bay, 2, 1500, -1, -1, 14 ) == 1 );
+	AIG_RememberPlace( &W.B, 48, 20, 5000, W.In.Tick );
+	Check( "coast: not again where the last landing died", AIG_ChooseCoast( W.In, &W.B, Bay, 2, 1500, -1, -1, 14 ) == 0 );
+
+	//--- forward base
+	Init( &W );
+	W.Growth = 0;
+	W.In.MayBase = 1;
+	AddArmy( &W, 16, 10, 100, 1200 );
+	AddSpot( &W, 70, 10, 200, 0, 100 );
+	Run( &W, 3 );
+	Check( "base: a distant target gets a base first", W.B.SiteWish == 1 && W.B.SiteX == 70 && W.B.Launches == 0 );
+	Init( &W );
+	W.Growth = 0;
+	W.In.MayBase = 1;
+	AddArmy( &W, 16, 10, 100, 1200 );
+	AddSpot( &W, 36, 10, 200, 0, 100 );
+	Run( &W, 3 );
+	Check( "base: a near target is attacked at once", W.B.SiteWish == 0 && W.B.Launches == 1 );
+	Init( &W );
+	W.Growth = 0;
+	W.In.MayBase = 1;
+	AddArmy( &W, 16, 10, 100, 1200 );
+	AddSpot( &W, 70, 10, 1800, 0, 100 );
+	Run( &W, 20 );
+	Check( "base: stronger enemy, no hurry", W.B.SiteWish == 0 && W.B.Launches == 0 );
+	Run( &W, 40 );
+	Check( "base: then a siege instead of an attack", W.B.SiteWish == 1 && W.B.Launches == 0 );
+	//the armies at the base: called with the base as their home
+	Init( &W );
+	W.Growth = 0;
+	W.In.Front = 1;
+	W.In.Hold = 1;
+	AddArmy( &W, 16, 10, 100, 1200 );
+	AddSpot( &W, 30, 10, 200, 0, 100 );
+	Run( &W, 100 );
+	Check( "base: holds until it is built", W.B.Launches == 0 && W.Army[0].X == 16 );
+	Raid = AddSpot( &W, 12, 14, 200, 0, 0 );
+	Run( &W, 40 );
+	Check( "base: is defended meanwhile", W.Spot[Raid].Power == 0 );
+	W.In.Hold = 0;
+	Run( &W, 100 );
+	Check( "base: then attacks from there", W.B.Launches >= 1 && W.Spot[0].Value == 0 );
 
 	//--- unit ratings
 	Check( "a cannon counts, a pikeman counts less", AIG_UnitPower( AIG_ART, 25000 ) > 4 * AIG_UnitPower( AIG_MELEE, 95 ) );

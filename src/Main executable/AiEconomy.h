@@ -35,6 +35,16 @@ void AIE_Urgent( City* CT );
 //After them: work for everything that still stands idle
 void AIE_Expand( City* CT );
 
+//--- For the forward base (AiOutpost.cpp) ---
+enum { AIE_OTHER = -1, AIE_TOWER = 0, AIE_FOOT, AIE_HORSE, AIE_GUNS };
+//What this building is good for in a base
+int AIE_KindOf( City* CT, word NIndex );
+//Best building of this kind that can be paid now, or -1
+int AIE_BaseBuilding( City* CT, int Kind );
+//Starts it near a cell of 128 pixels, between r0 and r1 cells from there.
+//Returns the index of the site, or -1. Nobody is sent to build it.
+int AIE_PlaceAt( City* CT, word NIndex, int cx, int cy, int r0, int r1 );
+
 //One line for ai_general.log
 void AIE_Report( City* CT, char* Text );
 void AIE_ReportNavy( City* CT, char* Text );

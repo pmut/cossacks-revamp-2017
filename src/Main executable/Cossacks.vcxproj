@@ -176,6 +176,7 @@
     <ClCompile Include="LlmCore.cpp" />
     <ClCompile Include="AiGeneral.cpp" />
     <ClCompile Include="AiEconomy.cpp" />
+    <ClCompile Include="AiOutpost.cpp" />
     <ClCompile Include="GeneralCore.cpp" />
     <ClCompile Include="Economy.cpp" />
     <ClCompile Include="EinfoClass.cpp" />
@@ -310,6 +311,7 @@
     <ClInclude Include="LlmCore.h" />
     <ClInclude Include="AiGeneral.h" />
     <ClInclude Include="AiEconomy.h" />
+    <ClInclude Include="AiOutpost.h" />
     <ClInclude Include="GeneralCore.h" />
     <ClInclude Include="Megapolis.h" />
     <ClInclude Include="Menu.h" />

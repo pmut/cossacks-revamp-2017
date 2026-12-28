@@ -29,6 +29,7 @@
 #include "EinfoClass.h"
 #include "AiGeneral.h"
 #include "AiEconomy.h"
+#include "AiOutpost.h"
 
 extern int PeaceTimeLeft;
 void CheckArmies( City* CT );
@@ -4897,6 +4898,21 @@ void MakeShipBattleLink( Brigade* BR )
 			};
 		};
 	};
+	//AI fix: the general wants the warships at his landing place
+	const int Goal = AIG_FleetGoal( CT, BR );
+	if ( Goal >= 0 && Goal < NWA && CurTop >= 0 && CurTop < NWA )
+	{
+		if ( Goal == CurTop )return;
+		int Next = GTOP[1].MotionLinks[Goal + CurTop*NWA];
+		if ( Next < NWA )
+		{
+			OR->Params[1] = Next;
+			Area* TA = GTOP[1].TopMap + Next;
+			LocalSendShips( BR, int( TA->x ) << 10, int( TA->y ) << 10, 1 );
+			BR->LastTopology = Next;
+			return;
+		}
+	}
 	//AI fix: hold small groups back until a fleet of kFleetMin ships is
 	//together. New ships start at the port, so they gather there and are
 	//merged by the code above; TryToBeatByShips (at the top) still lets them
@@ -5525,6 +5541,29 @@ static bool OthersLoad( Brigade* BR )
 	return false;
 }
 
+//Ferries at the own coast: how many are full, how many at all, and how many
+//men are on board of the full ones
+static void CountFerries( City* CT, int* Loaded, int* All, int* Men )
+{
+	*Loaded = 0;
+	*All = 0;
+	*Men = 0;
+	for ( int i = 0; i < MaxBrig; i++ )
+	{
+		Brigade* B2 = CT->Brigs + i;
+		if ( !B2->Enabled || !B2->NMemb || !B2->BOrder || B2->BOrder->BLink != &MakeDiversionLink )continue;
+		B_DiversionOrder* D2 = (B_DiversionOrder*) B2->BOrder;
+		OneObject* T2 = Group[B2->Memb[0]];
+		if ( !T2 || T2->Serial != B2->MembSN[0] || T2->Sdoxlo || D2->Phase )continue;
+		( *All )++;
+		if ( D2->NU && D2->LoadX >= 0 )
+		{
+			( *Loaded )++;
+			*Men += T2->NInside;
+		}
+	}
+}
+
 //Takes passenger q off the list
 static void DropPassenger( B_DiversionOrder* DORD, int q )
 {
@@ -5622,6 +5661,11 @@ static void ReleasePassengers( City* CT, B_DiversionOrder* DORD )
 		OneObject* OB = Group[DORD->IDX[q]];
 		if ( OB && OB->Serial == DORD->USN[q] && !OB->Sdoxlo && OB->BrigadeID == 0xFFFF )
 		{
+			if ( OB->newMons->Peasant )
+			{//Pioneers who are ashore already go on building
+				if ( DORD->Phase == 0 )AIO_Release( CT, OB );
+				continue;
+			}
 			if ( DORD->Phase == 0 )CT->Agressors.AddObject( OB );
 			else CT->Settlers.AddObject( OB );
 			OB->DoNotCall = true;
@@ -5675,9 +5719,24 @@ static void FerryLink( Brigade* BR )
 		//2. Passengers, several per cycle
 		if ( DORD->LoadX < 0 )
 		{
+			int Peasants = 0;
+			for ( int q = 0; q < DORD->NU; q++ )
+			{
+				OneObject* OB = Group[DORD->IDX[q]];
+				if ( OB && OB->Serial == DORD->USN[q] && OB->newMons->Peasant )Peasants++;
+			}
 			for ( int n = 0; n < 6 && DORD->NU < DORD->MaxU; n++ )
 			{
-				OneObject* UNI = AIG_NextPassenger( CT );
+				//Some peasants in every ferry until there are enough: they build
+				//the base on the other side
+				OneObject* UNI = Peasants < 7 && AIG_Embarking( CT ) ? AIO_NextPioneer( CT ) : NULL;
+				if ( UNI )
+				{
+					Peasants++;
+					UNI->ClearOrders();
+					UNI->UnBlockUnit();
+				}
+				else UNI = AIG_NextPassenger( CT );
 				if ( !UNI )break;
 				CT->UnRegisterNewUnit( UNI );
 				if ( UNI->BrigadeID != 0xFFFF )break;
@@ -5723,6 +5782,11 @@ static void FerryLink( Brigade* BR )
 					if ( OB->BrigadeID == 0xFFFF )
 					{
 						OB->ClearOrders();
+						if ( OB->newMons->Peasant )
+						{
+							AIO_Release( CT, OB );
+							continue;
+						}
 						CT->Agressors.AddObject( OB );
 						OB->DoNotCall = true;
 					}
@@ -5738,7 +5802,13 @@ static void FerryLink( Brigade* BR )
 		//4. The ferries sail together
 		//(casting off would drown whoever is on the gangway)
 		if ( TRANS->NInside < DORD->NU && tmtmt - DORD->LoadX < 500 )return;
-		if ( OthersLoad( BR ) && tmtmt - DORD->LoadX < 1500 )return;
+		if ( CT->Difficulty )
+		{
+			int Loaded, All, Men;
+			CountFerries( CT, &Loaded, &All, &Men );
+			if ( !AIG_WaveSails( CT, Loaded, All, Men, tmtmt - DORD->LoadX ) )return;
+		}
+		else if ( OthersLoad( BR ) && tmtmt - DORD->LoadX < 1500 )return;
 		//Enemy fleet about: give the own one time to clear the way
 		if ( AIE_SeaTooDangerous( CT ) && tmtmt - DORD->LoadX < 3000 )return;
 		if ( ( ( tmtmt >> 3 ) + BR->ID ) & 7 )return; //the search takes time
@@ -5769,8 +5839,8 @@ static void FerryLink( Brigade* BR )
 		if ( OB&&OB->Serial == DORD->USN[i] && OB->BrigadeID == 0xFFFF )
 		{
 			if ( OB->Hidden || OB->UnlimitedMotion )NUN++;
-			else if ( !OB->Sdoxlo )
-			{
+			else if ( !OB->Sdoxlo && !OB->newMons->Peasant )
+			{//Peasants belong to the base (AiOutpost.cpp)
 				CT->Settlers.AddObject( OB );
 				OB->DoNotCall = true;
 			}

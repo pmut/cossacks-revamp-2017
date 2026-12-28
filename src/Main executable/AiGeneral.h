@@ -9,6 +9,7 @@
 class City;
 class AI_Army;
 class NewMonster;
+class Brigade;
 
 //Does the general lead the armies of this nation? (random map, computer player)
 bool AIG_Active( byte NI );
@@ -45,6 +46,17 @@ int AIG_Mix( City* CT, int Class );
 //Own fighting strength in percent of the strongest enemy's
 int AIG_StrengthPercent( City* CT );
 int AIG_CellsBetween( int x1, int y1, int x2, int y2, void* );
+//Ground area at a cell of 256 pixels, or -1
+int AIG_TopAt( int x, int y );
+//Is there a way on foot between two ground areas?
+bool AIG_Linked( int Top1, int Top2 );
+//The nearest enemy building that can be reached from here: distance in cells
+//(at least 1), or -1
+int AIG_NearestEnemy( byte NI, int x, int y, int* ex, int* ey );
+//A place for a forward base on the way to tx,ty: as near as is safe
+bool AIG_FindSite( City* CT, int fx, int fy, int tx, int ty, int* x, int* y );
+//We were beaten here
+void AIG_Defeat( byte NI, int x, int y, int Power );
 //Strength of enemy soldiers around a cell of 256 pixels
 int AIG_EnemyPowerNear( byte NI, int x, int y, int r );
 
@@ -66,6 +78,13 @@ bool AIG_IsBadBeach( City* CT, int Place );
 //Can a ship sail from one place to the other? Both in cells of 64 pixels.
 bool AIG_SeaWay( int x1, int y1, int x2, int y2 );
 void AIG_ResetFerries( byte NI );
+//Shall the loaded ferries put to sea now? Loaded, All: ferries at the own
+//coast; Men: on board; Waited: ticks since this one is full
+bool AIG_WaveSails( City* CT, int Loaded, int All, int Men, int Waited );
+//Water area this group of warships shall go to, or -1
+int AIG_FleetGoal( City* CT, Brigade* BR );
+//Soldiers who are not where the army at home gathers: to the settlers
+void AIG_SortUnits( City* CT );
 //Have the troops on the beach waited long enough for each other?
 bool AIG_LandedReady( City* CT );
 void AIG_Note( byte NI, const char* Text );

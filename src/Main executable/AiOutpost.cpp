@@ -1,0 +1,645 @@
+//=========================================================================//
+//      Forward base of a computer player: siege instead of a long march   //
+//=========================================================================//
+//A good player does not send one troop after the other across the map. He
+//takes a place in front of the enemy town, builds towers and barracks there
+//and trains his soldiers where they are needed. That is what this file does
+//for the general (AiGeneral.cpp):
+//
+//  planned   the general has chosen a place, the army marches or sails there
+//  held      soldiers are there: peasants come and build a tower, barracks,
+//            more towers, a stable ... New soldiers gather at the base.
+//  ready     a tower and a barracks stand: the attacks start from here
+//
+//When there is nothing left to take around, the base moves on. When it is
+//lost, the general remembers how strong the enemy was and tries again later,
+//elsewhere.
+//
+//Part of the synchronized simulation: only game state, tmtmt, rando() and
+//integers. Not saved: after loading, AIO_Find finds the buildings of the
+//base again.
+
+#include "ddini.h"
+#include "ResFile.h"
+#include "FastDraw.h"
+#include "mgraph.h"
+#include "mouse.h"
+#include "menu.h"
+#include "MapDiscr.h"
+#include "multipl.h"
+#include "fog.h"
+#include "walls.h"
+#include "Nature.h"
+#include "Nucl.h"
+
+#include "Megapolis.h"
+#include <stdio.h>
+#include <string.h>
+#include "NewMon.h"
+#include "Newai.h"
+#include "TopoGraf.h"
+#include "ActiveScenary.h"
+#include "AiDirector.h"
+#include "AiGeneral.h"
+#include "AiEconomy.h"
+#include "AiOutpost.h"
+
+extern int tmtmt;
+extern City CITY[8];
+void BuildObjLink( OneObject* OBJ );
+int GetTopology( int x, int y );
+
+static const int kArea = 13;            //cells around the base that belong to it
+static const int kPioneers = 20;
+static const int kMinHome = 40;         //peasants that stay at home
+static const int kHoldPower = 180;      //soldiers needed before anybody builds
+static const int kLostTicks = 900;      //nobody there for this long = lost
+static const int kMarchTicks = 12000;   //nobody got there in this time = given up
+static const int kSiteTicks = 128;      //pause between two attempts to find a place
+
+enum { BASE_NONE = 0, BASE_PLANNED, BASE_HELD };
+
+struct AioBase
+{
+	int State;
+	bool Sea;
+	int X, Y;                           //cells of 256 pixels
+	int BeachX, BeachY;
+	int Planned;                        //tick
+	int Since;                          //tick when the soldiers came
+	int Empty;                          //nobody there since this tick, or -1
+	int Next;                           //no new base before this tick
+	int NextSite;
+	int Tries;
+	bool Adopted;                       //looked for a base from a saved game
+	int Seen;                           //enemy strength in the last fight
+	//What stands there
+	int Towers, Foot, Horse, Guns, Sites, Trained;
+	word Men[kPioneers], MenSN[kPioneers];
+};
+static AioBase Base[8];
+
+void AIO_Reset( byte NI )
+{
+	if (NI > 7)
+	{
+		return;
+	}
+	memset( &Base[NI], 0, sizeof( Base[NI] ) );
+	Base[NI].Empty = -1;
+	memset( Base[NI].Men, 0xFF, sizeof( Base[NI].Men ) );
+}
+
+void AIO_Plan( City* CT, int x, int y, bool Sea, int bx, int by )
+{
+	AioBase* B = &Base[CT->NI];
+	B->State = BASE_PLANNED;
+	B->Sea = Sea;
+	B->X = x;
+	B->Y = y;
+	B->BeachX = bx;
+	B->BeachY = by;
+	B->Planned = tmtmt;
+	B->Since = 0;
+	B->Empty = -1;
+	B->NextSite = 0;
+	B->Tries = 0;
+	B->Seen = 0;
+	B->Towers = B->Foot = B->Horse = B->Guns = B->Sites = B->Trained = 0;
+	char t[120];
+	sprintf( t, "base: planned at %d,%d, %s", x, y, Sea ? "over the sea" : "on land" );
+	AIG_Note( byte( CT->NI ), t );
+}
+
+void AIO_Pause( byte NI, int Ticks )
+{
+	if (NI < 8)
+	{
+		Base[NI].Next = tmtmt + Ticks;
+	}
+}
+
+bool AIO_MayPlan( byte NI )
+{
+	return NI < 7 && Base[NI].State == BASE_NONE && Base[NI].Next <= tmtmt && CITY[NI].Difficulty > 0;
+}
+
+bool AIO_Active( byte NI )
+{
+	return NI < 7 && Base[NI].State != BASE_NONE;
+}
+
+bool AIO_Sea( byte NI )
+{
+	return AIO_Active( NI ) && Base[NI].Sea;
+}
+
+bool AIO_Held( byte NI )
+{
+	return NI < 7 && Base[NI].State == BASE_HELD;
+}
+
+bool AIO_Ready( byte NI )
+{
+	return AIO_Held( NI ) && Base[NI].Towers > 0 && Base[NI].Trained > 0;
+}
+
+int AIO_Age( byte NI )
+{
+	return AIO_Held( NI ) ? tmtmt - Base[NI].Since : 0;
+}
+
+bool AIO_Place( byte NI, int* x, int* y )
+{
+	if (!AIO_Active( NI ))
+	{
+		return false;
+	}
+	*x = Base[NI].X;
+	*y = Base[NI].Y;
+	return true;
+}
+
+bool AIO_Beach( byte NI, int* x, int* y )
+{
+	if (!AIO_Sea( NI ))
+	{
+		return false;
+	}
+	*x = Base[NI].BeachX;
+	*y = Base[NI].BeachY;
+	return true;
+}
+
+bool AIO_Near( byte NI, int x, int y )
+{
+	return AIO_Active( NI ) && AIG_Dist( x - Base[NI].X, y - Base[NI].Y ) <= kArea;
+}
+
+int AIO_Towers( byte NI )
+{
+	return AIO_Active( NI ) ? Base[NI].Towers : 0;
+}
+
+//-------------------------------------------------------------------------//
+//                                Pioneers                                 //
+//-------------------------------------------------------------------------//
+
+static OneObject* Pioneer( const AioBase* B, int i, int NI )
+{
+	OneObject* OB = B->Men[i] != 0xFFFF ? Group[B->Men[i]] : NULL;
+	if (!OB || OB->Serial != B->MenSN[i] || OB->NNUM != NI || ( OB->Sdoxlo && !OB->Hidden ) || OB->BrigadeID != 0xFFFF)
+	{
+		return NULL;
+	}
+	return OB;
+}
+
+bool AIO_IsPioneer( OneObject* OB )
+{
+	if (OB->NNUM > 6)
+	{
+		return false;
+	}
+	const AioBase* B = &Base[OB->NNUM];
+	for (int i = 0; i < kPioneers; i++)
+	{
+		if (B->Men[i] == OB->Index && B->MenSN[i] == OB->Serial)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+static bool AddPioneer( AioBase* B, OneObject* OB )
+{
+	for (int i = 0; i < kPioneers; i++)
+	{
+		if (B->Men[i] == 0xFFFF)
+		{
+			B->Men[i] = OB->Index;
+			B->MenSN[i] = OB->Serial;
+			OB->DoNotCall = true;
+			OB->NoBuilder = true;
+			return true;
+		}
+	}
+	return false;
+}
+
+static int CountPioneers( City* CT )
+{
+	AioBase* B = &Base[CT->NI];
+	int N = 0;
+	for (int i = 0; i < kPioneers; i++)
+	{
+		if (Pioneer( B, i, CT->NI ))
+		{
+			N++;
+		}
+		else
+		{//Dead, captured, or somebody else has taken him
+			B->Men[i] = 0xFFFF;
+		}
+	}
+	return N;
+}
+
+void AIO_Release( City* CT, OneObject* OB )
+{
+	AioBase* B = &Base[CT->NI];
+	for (int i = 0; i < kPioneers; i++)
+	{
+		if (B->Men[i] == OB->Index && B->MenSN[i] == OB->Serial)
+		{
+			B->Men[i] = 0xFFFF;
+		}
+	}
+	if (OB->BrigadeID == 0xFFFF)
+	{
+		OB->Borg = 1;
+		CT->Free.AddObject( OB );
+	}
+	OB->DoNotCall = false;
+	OB->NoBuilder = false;
+}
+
+OneObject* AIO_NextPioneer( City* CT )
+{
+	int NI = CT->NI;
+	AioBase* B = &Base[NI];
+	if (B->State == BASE_NONE || CT->UnitAmount[CT->Nat->UID_PEASANT] < kMinHome || CountPioneers( CT ) >= kPioneers)
+	{
+		return NULL;
+	}
+	int Home = AIG_TopAt( CT->CenterX >> 1, CT->CenterY >> 1 );
+	Brigade* From[4] = { &CT->Free, &CT->OnWood, &CT->OnField, &CT->OnStone };
+	for (int k = 0; k < 4; k++)
+	{
+		Brigade* BR = From[k];
+		for (int j = BR->NMemb - 1; j >= 0; j--)
+		{
+			OneObject* OB = BR->Memb[j] != 0xFFFF ? Group[BR->Memb[j]] : NULL;
+			if (!OB || OB->Serial != BR->MembSN[j] || OB->Sdoxlo || OB->Hidden || OB->UnlimitedMotion || !OB->newMons->Peasant
+				|| !AIG_Linked( Home, GetTopology( OB->RealX >> 4, OB->RealY >> 4 ) ))
+			{
+				continue;
+			}
+			CT->UnRegisterNewUnit( OB );
+			if (OB->BrigadeID != 0xFFFF || !AddPioneer( B, OB ))
+			{
+				return NULL;
+			}
+			return OB;
+		}
+	}
+	return NULL;
+}
+
+//-------------------------------------------------------------------------//
+//                                Building                                 //
+//-------------------------------------------------------------------------//
+
+static bool Builds( OneObject* OB )
+{
+	for (Order1* O = OB->LocalOrder; O; O = O->NextOrder)
+	{
+		if (O->DoLink == &BuildObjLink)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+//What the base needs next, in this order
+static int NextKind( const AioBase* B, int n )
+{
+	static const struct { signed char Kind, Have; } Plan[] = {
+		{ AIE_TOWER, 1 }, { AIE_FOOT, 1 }, { AIE_TOWER, 2 }, { AIE_HORSE, 1 },
+		{ AIE_TOWER, 4 }, { AIE_FOOT, 2 }, { AIE_GUNS, 1 }, { AIE_TOWER, 6 }
+	};
+	for (int i = 0; i < int( sizeof( Plan ) / sizeof( Plan[0] ) ); i++)
+	{
+		int Have = Plan[i].Kind == AIE_TOWER ? B->Towers : ( Plan[i].Kind == AIE_FOOT ? B->Foot
+			: ( Plan[i].Kind == AIE_HORSE ? B->Horse : B->Guns ) );
+		if (Have < Plan[i].Have && n-- == 0)
+		{
+			return Plan[i].Kind;
+		}
+	}
+	return -1;
+}
+
+//Soldiers hold the place: build and repair
+static void Work( City* CT, const word* Site, int NSites, const word* Broken, int NBroken, int Enemy, int Own )
+{
+	int NI = CT->NI;
+	AioBase* B = &Base[NI];
+	int Here = 0;
+	for (int i = 0; i < kPioneers; i++)
+	{
+		OneObject* OB = Pioneer( B, i, NI );
+		if (!OB || OB->Hidden || OB->UnlimitedMotion)
+		{
+			continue;
+		}
+		OB->DoNotCall = true;
+		OB->NoBuilder = true;
+		int D = AIG_Dist( ( OB->RealX >> 12 ) - B->X, ( OB->RealY >> 12 ) - B->Y );
+		if (D > kArea)
+		{//On the way
+			if (!OB->LocalOrder && AIG_Linked( AIG_TopAt( B->X, B->Y ), GetTopology( OB->RealX >> 4, OB->RealY >> 4 ) ))
+			{
+				OB->UnBlockUnit();
+				OB->NewMonsterSmartSendTo( ( B->X << 8 ) + 128, ( B->Y << 8 ) + 128, 0, 0, 128 + 16, 0 );
+			}
+			continue;
+		}
+		Here++;
+		if (Builds( OB ))
+		{
+			continue;
+		}
+		word Goal = NSites ? Site[i % NSites] : ( NBroken ? Broken[i % NBroken] : 0xFFFF );
+		if (Goal != 0xFFFF)
+		{
+			OB->UnBlockUnit();
+			OB->BuildObj( Goal, 128 + 16, true, 0 );
+		}
+	}
+	//The next building. Nobody digs foundations in the middle of a battle.
+	if (Here < 3 || NSites >= 2 || B->NextSite > tmtmt || Enemy * 10 > Own * 7)
+	{
+		return;
+	}
+	B->NextSite = tmtmt + kSiteTicks;
+	int ex = B->X;
+	int ey = B->Y;
+	int D = AIG_NearestEnemy( byte( NI ), B->X, B->Y, &ex, &ey );
+	for (int n = 0; n < 8; n++)
+	{
+		int Kind = NextKind( B, n );
+		if (Kind < 0)
+		{
+			return;
+		}
+		int U = AIE_BaseBuilding( CT, Kind );
+		if (U < 0)
+		{//Not possible or too expensive now: the next one
+			continue;
+		}
+		//Towers towards the enemy, barracks behind them. Cells of 128 pixels.
+		int cx = B->X * 2;
+		int cy = B->Y * 2;
+		if (D > 0)
+		{
+			int Step = Kind == AIE_TOWER ? 4 : -4;
+			cx += ( ex - B->X ) * Step / D;
+			cy += ( ey - B->Y ) * Step / D;
+		}
+		int r0 = ( B->Tries % 5 ) * 2;
+		int IDX = AIE_PlaceAt( CT, word( U ), cx, cy, r0, r0 + 6 );
+		if (IDX < 0)
+		{
+			B->Tries++;
+			continue;
+		}
+		B->Tries = 0;
+		char t[120];
+		sprintf( t, "base: builds %s at %d,%d", Kind == AIE_TOWER ? "a tower" : ( Kind == AIE_FOOT ? "barracks"
+			: ( Kind == AIE_HORSE ? "a stable" : "an artillery depot" ) ), Group[IDX]->RealX >> 12, Group[IDX]->RealY >> 12 );
+		AIG_Note( byte( NI ), t );
+		for (int i = 0; i < kPioneers; i++)
+		{
+			OneObject* OB = Pioneer( B, i, NI );
+			if (OB && !OB->Hidden && !OB->UnlimitedMotion && !Builds( OB ) && AIO_Near( byte( NI ), OB->RealX >> 12, OB->RealY >> 12 ))
+			{
+				OB->UnBlockUnit();
+				OB->BuildObj( word( IDX ), 128 + 16, true, 0 );
+			}
+		}
+		return;
+	}
+}
+
+//A base from a saved game, or barracks captured far from home
+static void Adopt( City* CT )
+{
+	int NI = CT->NI;
+	AioBase* B = &Base[NI];
+	int hx = CT->CenterX >> 1;
+	int hy = CT->CenterY >> 1;
+	int Home = AIG_TopAt( hx, hy );
+	if (CT->Difficulty == 0 || Home < 0)
+	{
+		return;
+	}
+	int NU = NtNUnits[NI];
+	word* Units = NatList[NI];
+	for (int i = 0; i < NU; i++)
+	{
+		OneObject* OB = Units[i] != 0xFFFF ? Group[Units[i]] : NULL;
+		if (!OB || OB->NNUM != NI || OB->Sdoxlo || !OB->NewBuilding || !OB->Ready || !AID_IsArmyProducer( CT->Nat, OB->NIndex ))
+		{
+			continue;
+		}
+		int x = OB->RealX >> 12;
+		int y = OB->RealY >> 12;
+		int ex, ey;
+		int Top = AIG_TopAt( x, y );
+		if (Top < 0 || AIG_NearestEnemy( byte( NI ), x, y, &ex, &ey ) < 0)
+		{
+			continue;
+		}
+		const bool Sea = !AIG_Linked( Home, Top );
+		if (!Sea && ( AIG_Overseas( byte( NI ) ) || AIG_Dist( x - hx, y - hy ) < 45 ))
+		{
+			continue;
+		}
+		AIO_Plan( CT, x, y, Sea, x, y );
+		for (int k = 0; k < NU; k++)
+		{
+			OneObject* P = Units[k] != 0xFFFF ? Group[Units[k]] : NULL;
+			if (P && P->NNUM == NI && !P->Sdoxlo && P->newMons->Peasant && !P->UnlimitedMotion
+				&& AIO_Near( byte( NI ), P->RealX >> 12, P->RealY >> 12 ) && !AIO_IsPioneer( P ))
+			{
+				CT->UnRegisterNewUnit( P );
+				if (P->BrigadeID == 0xFFFF)
+				{
+					AddPioneer( B, P );
+				}
+			}
+		}
+		return;
+	}
+}
+
+void AIO_Find( City* CT )
+{
+	AioBase* B = &Base[CT->NI];
+	if (!B->Adopted)
+	{
+		B->Adopted = true;
+		if (B->State == BASE_NONE)
+		{
+			Adopt( CT );
+		}
+	}
+}
+
+static void Drop( City* CT, const char* Why )
+{
+	int NI = CT->NI;
+	AioBase* B = &Base[NI];
+	char t[160];
+	sprintf( t, "base: %s at %d,%d", Why, B->X, B->Y );
+	AIG_Note( byte( NI ), t );
+	B->State = BASE_NONE;
+	B->Next = tmtmt + 3000;
+}
+
+void AIO_Step( City* CT, int Own )
+{
+	int NI = CT->NI;
+	AioBase* B = &Base[NI];
+	int Men = CountPioneers( CT );
+	if (B->State == BASE_NONE)
+	{
+		//Whoever is still at home goes back to work
+		int Home = AIG_TopAt( CT->CenterX >> 1, CT->CenterY >> 1 );
+		for (int i = 0; i < kPioneers && Men; i++)
+		{
+			OneObject* OB = Pioneer( B, i, NI );
+			if (OB && !OB->Hidden && !OB->UnlimitedMotion && AIG_Linked( Home, GetTopology( OB->RealX >> 4, OB->RealY >> 4 ) ))
+			{
+				AIO_Release( CT, OB );
+			}
+		}
+		return;
+	}
+
+	//What stands here?
+	word Site[8], Broken[8];
+	int NSites = 0;
+	int NBroken = 0;
+	int Standing = 0;
+	B->Towers = B->Foot = B->Horse = B->Guns = B->Sites = B->Trained = 0;
+	int NU = NtNUnits[NI];
+	word* Units = NatList[NI];
+	for (int i = 0; i < NU; i++)
+	{
+		OneObject* OB = Units[i] != 0xFFFF ? Group[Units[i]] : NULL;
+		if (!OB || OB->NNUM != NI || OB->Sdoxlo || !OB->NewBuilding || OB->newMons->Wall
+			|| !AIO_Near( byte( NI ), OB->RealX >> 12, OB->RealY >> 12 ))
+		{
+			continue;
+		}
+		const bool Done = OB->Stage >= OB->Ref.General->MoreCharacter->ProduceStages;
+		int Kind = AIE_KindOf( CT, OB->NIndex );
+		B->Towers += Kind == AIE_TOWER;
+		B->Foot += Kind == AIE_FOOT;
+		B->Horse += Kind == AIE_HORSE;
+		B->Guns += Kind == AIE_GUNS;
+		if (!Done)
+		{
+			if (NSites < 8)
+			{
+				Site[NSites++] = OB->Index;
+			}
+			B->Sites++;
+			continue;
+		}
+		Standing++;
+		B->Trained += Kind == AIE_FOOT || Kind == AIE_HORSE;
+		if (OB->Life * 10 < OB->MaxLife * 9 && NBroken < 8)
+		{
+			Broken[NBroken++] = OB->Index;
+		}
+	}
+	int Enemy = AIG_EnemyPowerNear( byte( NI ), B->X, B->Y, 9 );
+	B->Seen = Enemy > B->Seen ? Enemy : B->Seen;
+
+	if (B->State == BASE_PLANNED)
+	{
+		if (Own >= kHoldPower)
+		{
+			B->State = BASE_HELD;
+			B->Since = tmtmt;
+			B->Empty = -1;
+			B->Seen = Enemy;
+			char t[120];
+			sprintf( t, "base: %d,%d is ours (%d), pioneers %d", B->X, B->Y, Own, Men );
+			AIG_Note( byte( NI ), t );
+		}
+		else if (tmtmt - B->Planned > kMarchTicks)
+		{
+			Drop( CT, "nobody got there" );
+		}
+		return;
+	}
+
+	//Lost?
+	if (Own < kHoldPower / 3 && ( !Standing || Enemy > 100 ))
+	{
+		if (B->Empty < 0)
+		{
+			B->Empty = tmtmt;
+		}
+		if (tmtmt - B->Empty > kLostTicks)
+		{
+			AIG_Defeat( byte( NI ), B->X, B->Y, B->Seen );
+			Drop( CT, "lost" );
+			return;
+		}
+	}
+	else
+	{
+		B->Empty = -1;
+	}
+
+	//Peasants follow on foot; over the sea they come with the ferries
+	if (!B->Sea && Men < 14 && Own > Enemy && Own >= kHoldPower)
+	{
+		for (int n = 0; n < 4; n++)
+		{
+			OneObject* OB = AIO_NextPioneer( CT );
+			if (!OB)
+			{
+				break;
+			}
+			OB->ClearOrders();
+			OB->UnBlockUnit();
+			OB->NewMonsterSmartSendTo( ( B->X << 8 ) + 128, ( B->Y << 8 ) + 128, 0, 0, 128 + 16, 0 );
+		}
+	}
+	Work( CT, Site, NSites, Broken, NBroken, Enemy, Own );
+
+	//Nothing left to take around here: closer to the next town
+	if (tmtmt - B->Since > 5000 && !( ( tmtmt >> 6 ) & 15 ) && Own >= 2 * kHoldPower && !Enemy)
+	{
+		int ex, ey, x, y;
+		int D = AIG_NearestEnemy( byte( NI ), B->X, B->Y, &ex, &ey );
+		if (D > 26 && AIG_FindSite( CT, B->X, B->Y, ex, ey, &x, &y ))
+		{
+			AIG_Note( byte( NI ), "base: moves on" );
+			AIO_Plan( CT, x, y, B->Sea, B->BeachX, B->BeachY );
+		}
+	}
+}
+
+void AIO_Report( City* CT, char* Text )
+{
+	AioBase* B = &Base[CT->NI];
+	int Men = CountPioneers( CT );
+	if (B->State == BASE_NONE)
+	{
+		sprintf( Text, "base: none, next not before %d", B->Next );
+		return;
+	}
+	sprintf( Text, "base: %s at %d,%d%s; towers %d, barracks %d, stables %d, depots %d, unfinished %d; pioneers %d; enemies near %d",
+		B->State == BASE_PLANNED ? "planned" : ( AIO_Ready( byte( CT->NI ) ) ? "ready" : "held" ), B->X, B->Y,
+		B->Sea ? " (sea)" : "", B->Towers, B->Foot, B->Horse, B->Guns, B->Sites, Men,
+		AIG_EnemyPowerNear( byte( CT->NI ), B->X, B->Y, 9 ) );
+}

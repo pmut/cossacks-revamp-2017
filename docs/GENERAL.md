@@ -52,24 +52,46 @@ Ist kein Gegner zu Fuß erreichbar, bereitet der General eine Landung vor:
 
 1. Er baut, was ein Hafen voraussetzt (Markt), dann den Hafen, dann Schmiede
    und Artilleriedepot für die Fähren.
-2. Je nach Heeresgröße entstehen ein bis vier Fähren, dazu Kriegsschiffe.
+2. Je nach Heeresgröße entstehen drei bis acht Fähren, dazu Kriegsschiffe.
 3. Ab 60 wartenden Soldaten (im Lauf der Partie bis 120) beginnt die
    Einschiffung. Alle Fähren laden gleichzeitig und gemischt.
 4. Sie fahren gemeinsam zu einem Strand mit schwacher Verteidigung und
-   lohnenden Zielen dahinter.
-5. Die Gelandeten sammeln sich kurz und nehmen sich dann ein Ziel nach dem
-   anderen vor. Die Fähren holen die nächsten.
+   lohnenden Zielen dahinter. Dort entsteht der Stützpunkt (nächster
+   Abschnitt), die Fähren holen Nachschub.
 
 Wird die eigene Stadt ernsthaft angegriffen, unterbricht er die Einschiffung.
 Ist die feindliche Flotte weit überlegen, warten beladene Fähren eine Weile
 auf die eigenen Kriegsschiffe.
 
+## Stützpunkt vor dem Gegner (ab 1.42-ai14)
+
+Statt Trupp für Trupp quer über die Karte zu schicken, setzt sich der General
+vor dem Gegner fest und greift von dort an:
+
+1. **Platz wählen:** auf dem Landweg die letzte sichere Stelle vor der
+   feindlichen Stadt, auf Inselkarten ein Strand mit Raum dahinter. Orte, an
+   denen er geschlagen wurde, meidet er eine Zeit lang.
+2. **Gemeinsam hin:** Die erste Welle fährt mit bis zu vier Fähren zugleich.
+   Fregatten und Linienschiffe fahren voraus. Alle Fähren landen am selben Ort.
+   Zu Lande marschiert die Hauptarmee zuerst.
+3. **Halten und bauen:** Bis zu 20 Bauern kommen mit. Sie bauen einen Turm,
+   eine Kaserne, weitere Türme, einen Stall und ein Artilleriedepot.
+4. **Dort ausbilden:** Die Kasernen am Stützpunkt haben Vorrang bei Geld und
+   Wohnraum. Neue Soldaten sammeln sich gleich dort.
+5. **Angreifen:** erst wenn Turm und Kaserne stehen und die Übermacht reicht.
+   Geschlagene Truppen ziehen sich zum Stützpunkt zurück.
+6. **Vorrücken:** Ist rundherum nichts mehr zu holen, zieht der Stützpunkt
+   weiter.
+
+Ziele in der Nähe der eigenen Stadt greift er weiter direkt an. Auf „Leicht“
+gibt es keinen Stützpunkt.
+
 ## Türme und Flotte (ab 1.42-ai13)
 
 - **Türme:** Er baut sie dort, wo sie am nötigsten sind: an Hafen, Rathaus und
   Minen, zuerst auf der Seite, vor der feindliche Schiffe liegen. Bei Gefahr
-  bis zu 18, sonst bis zu 10. Jeder Turm wird danach auf schnelleres Feuer
-  ausgebaut.
+  bis zu 13, sonst bis zu 9; die am Stützpunkt zählen extra. Jeder
+  Turm wird danach auf schnelleres Feuer ausgebaut.
 - **Forschung:** Fregatten, Linienschiffe und schnellerer Schiffbau werden
   gezielt erforscht, sobald ein Hafen steht.
 - **Schiffe:** Freie Häfen bauen zuerst zwei Fähren, dann Kriegsschiffe, dann
@@ -116,7 +138,7 @@ Spielordner:
 In Klammern steht die Stärke, danach der Ort in Kartenfeldern zu 256 Pixeln.
 Alle 1500 Takte folgt eine Übersicht mit Truppen, Mix und Wirtschaft (Bauern
 ohne Arbeit, Baustellen, untätige Kasernen, Vorräte) und Flotte (`navy:`,
-Schiffe, Forschung, Türme). Die Datei darf
+Schiffe, Forschung, Türme) und zum Stützpunkt (`base:`). Die Datei darf
 jederzeit gelöscht werden.
 
 ## Alte und neue Logik vergleichen
@@ -132,6 +154,6 @@ beide in derselben Partie. Gilt nur im Einzelspieler.
 
 ## Grenzen
 
-- Fähren fahren ohne Geleitschutz. Kriegsschiffe folgen der alten Logik.
+- Kriegsschiffe folgen der alten Logik, solange keine Landung läuft.
 - Was sonst gebaut und erforscht wird, bestimmen weiter die Volk-Skripte.
 - Nach dem Laden eines Spielstands sammeln sich alle Armeen zuerst neu.

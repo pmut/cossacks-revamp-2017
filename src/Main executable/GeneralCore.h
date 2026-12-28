@@ -92,6 +92,9 @@ struct AigBrain
 {
 	int LastThink;
 	int WaitSince;  //the army at the rally point is ready since; -1 = is not
+	int WaitFront;  //the same for the army at the forward base
+	int SiteWish;   //1 = wants a forward base for an attack on SiteX, SiteY
+	int SiteX, SiteY;
 	int Launches;
 	int Retreats;
 	AigArmyState Army[AIG_MAXARMIES];
@@ -116,6 +119,12 @@ struct AigInput
 	//Everything of the enemy is behind closed walls: the wall to breach,
 	//at a place that can be reached. Used if WallX >= 0.
 	int WallX, WallY;
+
+	//Forward base: the armies there are led by a call of their own, with
+	//the base as RallyX/Y and HomeX/Y and Front = 1
+	int Front;
+	int Hold;            //gather, merge and defend, but start no attack
+	int MayBase;         //a base can be set up: distant targets get one first
 
 	const AigSpot* Spots;
 	int NSpots;
@@ -153,8 +162,11 @@ struct AigCoast
 	int Free;       //can be used now
 };
 //Best place to land for an army of this strength, or -1. NearX/NearY >= 0:
-//others of the same operation land there, stay close to them.
-int AIG_ChooseCoast( const AigInput& In, const AigCoast* C, int N, int Power, int NearX, int NearY );
+//others of the same operation land there, stay within Reach cells of them.
+//B (may be null): places where we were beaten count as defended.
+int AIG_ChooseCoast( const AigInput& In, const AigBrain* B, const AigCoast* C, int N, int Power, int NearX, int NearY, int Reach );
+//We were beaten here by this strength
+void AIG_RememberPlace( AigBrain* B, int x, int y, int Power, int Tick );
 
 int AIG_Dist( int dx, int dy );
 //Enemy strength around a place

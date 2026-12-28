@@ -17,6 +17,8 @@ static const int kMinArmy = 40;     //units before an attack is considered
 static const int kPatience = 5000;  //ticks after which less superiority is accepted
 static const int kMemoryHalf = 4000;//ticks after which a defeat counts half
 static const int kMarchMax = 14000; //an attack that takes longer is given up
+static const int kBaseDist = 28;    //targets farther away get a forward base first
+static const int kShore = 9;        //a landing nearer to a building is under fire
 
 int AIG_Dist( int dx, int dy )
 {
@@ -86,6 +88,7 @@ void AIG_ResetBrain( AigBrain* B )
 {
 	memset( B, 0, sizeof( *B ) );
 	B->WaitSince = -1;
+	B->WaitFront = -1;
 	B->LastThink = -1;
 }
 
@@ -144,6 +147,11 @@ static void Remember( AigBrain* B, int x, int y, int Power, int Tick )
 	B->Memory[Slot].Y = y;
 	B->Memory[Slot].Power = Power;
 	B->Memory[Slot].Tick = Tick;
+}
+
+void AIG_RememberPlace( AigBrain* B, int x, int y, int Power, int Tick )
+{
+	Remember( B, x, y, Power, Tick );
 }
 
 static void SetState( AigBrain* B, int Id, int State, int x, int y, int Tick )
@@ -518,7 +526,12 @@ void AIG_Think( AigBrain* B, const AigInput& In, AigOrder* Out )
 	//6. Attack with the main army when there is a target it can take
 	//The longer the game, the bigger the armies. While one attack is running,
 	//a second front needs a force of its own.
+	int& Wait = In.Front ? B->WaitFront : B->WaitSince;
 	int MinUnits = kMinArmy + ( In.Tick / 500 > 80 ? 80 : In.Tick / 500 );
+	if (In.Front && MinUnits > 80)
+	{//The base stands next to the target, reinforcements are near
+		MinUnits = 80;
+	}
 	MinUnits *= In.SizeFactor > 1 ? In.SizeFactor : 1;
 	for (int i = 0; i < N; i++)
 	{
@@ -532,19 +545,19 @@ void AIG_Think( AigBrain* B, const AigInput& In, AigOrder* Out )
 	{
 		if (Main < 0 || MainUnits < MinUnits)
 		{
-			B->WaitSince = -1;
+			Wait = -1;
 		}
 	}
-	else if (In.Stance != 1)
+	else if (In.Stance != 1 && !In.Hold)
 	{
-		if (B->WaitSince < 0 || B->WaitSince > In.Tick)
+		if (Wait < 0 || Wait > In.Tick)
 		{
-			B->WaitSince = In.Tick;
+			Wait = In.Tick;
 		}
 		//First only with clear superiority. Whoever waits forever loses the
 		//game too: accept less with time, and never send less than equals
 		//against something that is defended.
-		int Waited = In.Tick - B->WaitSince;
+		int Waited = In.Tick - Wait;
 		int Percent = 170 - 60 * ( Waited > kPatience ? kPatience : Waited ) / kPatience;
 		if (In.Stance == 2)
 		{
@@ -559,7 +572,20 @@ void AIG_Think( AigBrain* B, const AigInput& In, AigOrder* Out )
 			Percent = 105;
 		}
 		int T = ChooseTarget( B, In, In.Armies[Main].Id, In.Armies[Main].X, In.Armies[Main].Y, MainPower, Percent );
-		if (T >= 0)
+		int Site = T;
+		if (Site < 0 && In.MayBase && Waited > kPatience / 2)
+		{//Too strong for an attack from here, but not for a siege: towers and
+			//barracks in front of his town make up for the difference
+			Site = ChooseTarget( B, In, In.Armies[Main].Id, In.Armies[Main].X, In.Armies[Main].Y, MainPower, 50 );
+		}
+		if (Site >= 0 && In.MayBase && In.Distance( In.Armies[Main].X, In.Armies[Main].Y,
+			In.Spots[Site].X, In.Spots[Site].Y, In.User ) > kBaseDist)
+		{
+			B->SiteWish = 1;
+			B->SiteX = In.Spots[Site].X;
+			B->SiteY = In.Spots[Site].Y;
+		}
+		else if (T >= 0)
 		{
 			int Id = In.Armies[Main].Id;
 			Say( In, "army %d (%d) attacks %d,%d, defence %d", Id, MainPower, In.Spots[T].X, In.Spots[T].Y,
@@ -567,7 +593,7 @@ void AIG_Think( AigBrain* B, const AigInput& In, AigOrder* Out )
 			SetState( B, Id, AIG_ATTACK, In.Spots[T].X, In.Spots[T].Y, In.Tick );
 			B->Army[Id].StartPower = MainPower;
 			B->Army[Id].Since = In.Tick;
-			B->WaitSince = -1;
+			Wait = -1;
 			B->Launches++;
 		}
 		else if (In.WallX >= 0)
@@ -580,7 +606,7 @@ void AIG_Think( AigBrain* B, const AigInput& In, AigOrder* Out )
 				SetState( B, Id, AIG_ATTACK, In.WallX, In.WallY, In.Tick );
 				B->Army[Id].StartPower = MainPower;
 				B->Army[Id].Since = In.Tick;
-				B->WaitSince = -1;
+				Wait = -1;
 				B->Launches++;
 			}
 		}
@@ -707,7 +733,7 @@ void AIG_ThinkAway( AigBrain* B, const AigInput& In, AigOrder* Out )
 	}
 }
 
-int AIG_ChooseCoast( const AigInput& In, const AigCoast* C, int N, int Power, int NearX, int NearY )
+int AIG_ChooseCoast( const AigInput& In, const AigBrain* B, const AigCoast* C, int N, int Power, int NearX, int NearY, int Reach )
 {
 	int Best = -1;
 	int BestScore = 0;
@@ -720,7 +746,7 @@ int AIG_ChooseCoast( const AigInput& In, const AigCoast* C, int N, int Power, in
 		if (NearX >= 0)
 		{
 			int D = AIG_Dist( C[i].X - NearX, C[i].Y - NearY );
-			if (D <= 14 && 1000000 - D > BestScore && In.Distance( C[i].X, C[i].Y, NearX, NearY, In.User ) >= 0)
+			if (D <= Reach && 1000000 - D > BestScore && In.Distance( C[i].X, C[i].Y, NearX, NearY, In.User ) >= 0)
 			{
 				BestScore = 1000000 - D;
 				Best = i;
@@ -728,6 +754,10 @@ int AIG_ChooseCoast( const AigInput& In, const AigCoast* C, int N, int Power, in
 			continue;
 		}
 		int Defence = AIG_PowerNear( In, C[i].X, C[i].Y, kLocal + 2, true );
+		if (B && In.Difficulty > 0)
+		{
+			Defence += AIG_MemoryAt( B, C[i].X, C[i].Y, In.Tick );
+		}
 		if (Defence * 100 > Power * 60)
 		{//Whoever leaves a boat fights alone at first
 			continue;
@@ -759,6 +789,10 @@ int AIG_ChooseCoast( const AigInput& In, const AigCoast* C, int N, int Power, in
 		int Behind = AIG_PowerNear( In, In.Spots[Nearest].X, In.Spots[Nearest].Y, kTargetArea, true );
 		int P = Power > 0 ? Power : 1;
 		int Score = 1 + Value * 100 / ( 50 + 100 * Defence / P + 60 * ( Behind > 4 * P ? 4 * P : Behind ) / P );
+		if (NearestD < kShore && In.Difficulty > 0)
+		{//Room for a base of our own is worth more than a short way
+			Score = 1 + Score * ( NearestD + 1 ) / ( kShore + 1 );
+		}
 		if (Score > BestScore)
 		{
 			BestScore = Score;
