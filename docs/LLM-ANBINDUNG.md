@@ -15,6 +15,14 @@ weiteres Programm und kein Python gebraucht. Installation des Patches:
 > Partien lief sie mit `qwen3:14b` und `qwen2.5:7b-instruct` über Ollama, mit
 > den Online-Anbietern noch nicht.
 
+## Was es bringt
+
+Nicht zu viel erwarten. In den letzten beiden Testpartien mit `qwen3:14b` wollte das Modell in 98 %
+seiner Anweisungen den höchsten Militärwert und änderte die Armeegröße nie; meist bekamen alle
+Computerspieler dieselben Anweisungen. Über Ziele, Rückzüge und Landungen entscheidet ohnehin der
+General, der ohne Modell arbeitet. Einen direkten Vergleich mit und ohne Berater gibt es bisher
+nicht. Größere Modelle könnten mehr bringen, das ist nicht getestet.
+
 ## Teil 1: Einrichtung
 
 ### Die Einstellungsseite

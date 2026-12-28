@@ -14,6 +14,14 @@ needed. Installing the patch: [INSTALLATION.md](INSTALLATION.md).
 > runs with every build). In real games it has been used with `qwen3:14b` and
 > `qwen2.5:7b-instruct` on Ollama, not yet with the online providers.
 
+## What to expect
+
+Do not expect too much. In the last two test games with `qwen3:14b` the model wanted the highest
+military setting in 98 % of its orders and never changed the size of the armies; in most answers all
+computer players got the same orders. The general, which works without a model, decides about
+targets, retreats and landings anyway. There has been no direct comparison with and without the
+adviser. Larger models may do better; this has not been tested.
+
 ## Part 1: Setup
 
 ### The settings page

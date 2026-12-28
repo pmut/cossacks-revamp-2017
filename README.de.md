@@ -7,22 +7,102 @@ der die Computerspieler auf Zufallskarten zu ernsthaften Gegnern macht. Es ist
 ein Patch für das Original 1.42: **Eine Datei wird ersetzt, `dmcr.exe`.**
 
 **[Neueste Version herunterladen](https://github.com/pmut/cossacks-revamp-2017/releases)**
-· **[Handbuch](docs/HANDBUCH.md)** · **[Installation](docs/INSTALLATION.md)**
+· **[Installation](docs/INSTALLATION.md)** · **[Handbuch](docs/HANDBUCH.md)**
+· **[KI-Berater einrichten](#freiwillig-ein-sprachmodell-als-berater)**
 
-## Was ist anders?
+## Kurz gesagt
 
 | Original | Dieser Fork |
 |---|---|
-| Der Computer hortet Rohstoffe und baut nur wenig gleichzeitig. | Er baut und bildet an vielen Stellen zugleich aus und handelt am Markt. |
-| Truppen laufen einzeln, nach Art getrennt, in den Tod. | Ein „General“ sammelt gemischte Armeen, wählt Ziele, zieht sich zurück und merkt sich Niederlagen. |
-| Auf Inselkarten passiert wenig. | Er landet mit Fähren und Kriegsschiffen und errichtet vor deiner Stadt einen Stützpunkt. |
-| Türme halten fast alles auf. | Er bringt Mörser, Haubitzen und Kanonen mit und belagert. |
-| Eine überrannte Stadt ist das Ende. | Er flieht mit Bauern und gründet woanders neu. |
-| Angriffe kommen ohne Rhythmus. | Große Wellen, dazwischen 15 Minuten Pause für dich. |
-| Teams stehen vor dem Spiel fest. | Bündnisse mit Computerspielern im laufenden Spiel (Taste `L`). |
-| – | Auf Wunsch berät ein Sprachmodell die Computerspieler. **Alles funktioniert auch ohne.** |
+| Truppen laufen einzeln in den Tod. | Ein **General** plant die Angriffe: sammeln, Ziel wählen, zuschlagen, zurückziehen, lernen. |
+| Auf Inselkarten passiert wenig, Schiffe verkeilen sich. | Gemeinsame Landungen mit Geleitschutz, **Schiffe bleiben nicht mehr stecken**. |
+| Der Computer hortet Rohstoffe. | Er baut und bildet an vielen Stellen zugleich aus. |
+| Türme halten fast alles auf. | Er bringt Mörser mit und belagert. |
+| Eine überrannte Stadt ist das Ende. | Er flieht und gründet eine neue. |
+| Angriffe ohne Rhythmus, feste Teams. | Große Wellen mit Pausen, Bündnisse im laufenden Spiel. |
 
-Missionen und Kampagnen behalten bis auf Fehlerkorrekturen das alte Verhalten.
+## Alle Verbesserungen
+
+Wenn nicht anders angegeben, gelten sie auf Zufallskarten.
+
+### Der General: geplante Angriffe
+
+- Sammelt neue Truppen aller Arten zu **gemischten Armeen**
+- Schätzt den Gegner ein: Truppen, Türme, lohnende Ziele, Entfernung
+- Greift nur mit Übermacht an und bevorzugt schwach bewachte Orte
+- **Zieht sich zurück**, wenn ein Gefecht verloren ist, und merkt sich den Ort
+- Schickt keine zweite Armee zum selben Ziel, solange die erste unterwegs ist
+- Marschiert geordnet: Pikeniere vorn, Schützen dahinter, Geschütze hinten, Kavallerie an den Flügeln
+- Wählt im Gefecht passende Ziele, etwa Kavallerie gegen Geschütze
+- Bildet aus, was fehlt und was gegen deine Armee wirkt
+- Holt die nächsten Armeen zu Hilfe, wenn das eigene Land angegriffen wird
+- Kavallerie-Überfälle während der ganzen Partie
+
+### Stützpunkte und Belagerung
+
+- Errichtet **vor deiner Stadt einen Stützpunkt** mit Türmen, Stall, Artilleriedepot und Kaserne
+- Bildet gleich dort aus und rüstet seine Türme sofort auf
+- Baut mehreres parallel; Bauern stehen nicht mehr untätig an Baustellen
+- Produziert **Mörser, Haubitzen und Kanonen** passend zur Armeegröße
+- Armeen mit Geschützen bleiben auf Abstand und beschießen Türme, bevor sie stürmen
+
+### See und Inseln
+
+- **Schiffe bleiben nicht mehr stecken:** Schiffe des Computers gleiten an eigenen und verbündeten vorbei
+- Baut von sich aus Häfen, Fähren und Kriegsschiffe, wenn kein Gegner zu Fuß erreichbar ist
+- Mehrere Fähren laden und landen gemeinsam, mit Bauern an Bord
+- Kriegsschiffe fahren voraus, in Flotten statt einzeln
+- Fähren suchen einen anderen Strand, wenn einer versperrt ist
+- Verteidigt die Küste mit Türmen und Schiffen und erforscht Fregatten und Linienschiffe
+
+### Wirtschaft
+
+- Jeder Bauer hat Arbeit; neue Lager entstehen dort, wo es noch Holz und Stein gibt
+- Bis zu acht Baustellen gleichzeitig, Häuser zusätzlich
+- Jede freie Kaserne, jeder Stall und jedes Rathaus bekommt einen Auftrag
+- Tauscht Überschüsse am Markt und hilft Verbündeten mit Rohstoffen
+- Schützt Häfen, Minen und Rathaus mit Türmen und rüstet sie auf
+
+### Spielverlauf
+
+- **Wellen mit Pausen:** 15 Minuten Ruhe nach einem großen Angriff, einstellbar
+- **Flucht und Neugründung**, wenn die Stadt nicht zu halten ist, notfalls per Fähre
+- **Bündnisse** mit Computerspielern im laufenden Spiel, gegen Gold oder andere Rohstoffe (Taste `L`), nur bei gewahrtem Gleichgewicht
+- Schwache Computerspieler verbünden sich gegen einen deutlich stärkeren
+
+### Fehlerkorrekturen und Bedienung
+
+- Gefahrenprüfung, Überfälle und Armeestärke funktionieren wieder; Türme und Überfälle richten sich gegen die echten Feinde (auch in Missionen)
+- Gefallene Armeen blockieren keine neuen mehr, die untätigen Haufen vor den Kasernen sind weg
+- Rohstoffleiste mit Tausenderpunkten (1.234.567), lesbar auch über 100 Millionen
+- `ai_general.log` zeigt, was die Computerspieler entscheiden und warum
+
+## Freiwillig: ein Sprachmodell als Berater
+
+Das Spiel kann ein Sprachmodell um Rat fragen: **lokal und kostenlos mit Ollama** oder online
+(Claude, Gemini, Grok oder jeder OpenAI-kompatible Server). Alles ist eingebaut, ein weiteres
+Programm oder Python ist nicht nötig.
+
+**Einrichten in drei Schritten**
+
+1. [Ollama](https://ollama.com) installieren und ein Modell laden:
+
+   ```
+   ollama pull qwen3:14b
+   ```
+
+2. Im Spiel **Options → AI Adviser (LLM)…** öffnen, den Anbieter **Ollama (local)** wählen und
+   **Test connection** anklicken.
+3. `Adviser` auf **On** stellen, **Apply**, und eine Zufallskarte starten.
+
+Eine Zeile unter der Rohstoffleiste zeigt, dass es läuft. Ollama auf einem anderen Rechner,
+Online-Anbieter und alle Meldungen erklärt die **[ausführliche Anleitung](docs/LLM-ANBINDUNG.md)**.
+
+**Was es bringt:** Das Modell setzt nur etwa einmal pro Minute vier Werte: wie viel in die Armee
+fließt, angreifen oder verteidigen, bevorzugter Gegner, Größe der Armeen. Der General behandelt
+sie als Wünsche. In unseren eigenen Partien mit `qwen3:14b` hat das **wenig ausgemacht**: Der Rat
+war fast immer derselbe. Seine neue Stärke verdankt der Computer dem General, und der arbeitet
+**ganz ohne Modell**. Der Berater ist eine Zugabe zum Experimentieren und eine Grundlage für mehr.
 
 ## Dokumentation
 
@@ -30,7 +110,7 @@ Missionen und Kampagnen behalten bis auf Fehlerkorrekturen das alte Verhalten.
 - [Installation](docs/INSTALLATION.md): einspielen, zurück zum Original, selbst bauen
 - [Der General](docs/GENERAL.md): die Regeln der Computerspieler im Einzelnen
 - [Technische Änderungen](docs/KI-VERBESSERUNGEN.md): Fehlerkorrekturen und Aufbau
-- [Sprachmodell anbinden](docs/LLM-ANBINDUNG.md): Ollama oder ein Online-Anbieter
+- **[Sprachmodell anbinden](docs/LLM-ANBINDUNG.md)**: Ollama oder ein Online-Anbieter, Schritt für Schritt
 - [Beschreibung des Originalprojekts](docs/ORIGINAL-README.md) (Englisch, Russisch)
 
 ## Stand
@@ -39,3 +119,5 @@ In Entwicklung. Die Versionen werden automatisch gebaut und in echten Partien
 ausprobiert, vor allem auf Inselkarten gegen zwei „sehr schwere“ Gegner. Die
 jüngsten Funktionen sind oft noch kaum erprobt; deshalb sind alle Versionen als
 Vorabversion gekennzeichnet.
+
+Missionen und Kampagnen behalten bis auf Fehlerkorrekturen das alte Verhalten.

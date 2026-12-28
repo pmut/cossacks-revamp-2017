@@ -7,22 +7,102 @@ that turns the computer players on random maps into serious opponents. It is a
 patch for the original 1.42 release: **one file is replaced, `dmcr.exe`.**
 
 **[Download the latest version](https://github.com/pmut/cossacks-revamp-2017/releases)**
-· **[Manual](docs/en/MANUAL.md)** · **[Installation](docs/en/INSTALLATION.md)**
+· **[Installation](docs/en/INSTALLATION.md)** · **[Manual](docs/en/MANUAL.md)**
+· **[AI adviser setup](#optional-a-language-model-as-adviser)**
 
-## What is different?
+## In short
 
 | Original | This fork |
 |---|---|
-| The computer hoards resources and builds little at a time. | It builds and trains in many places at once and trades on the market. |
-| Troops march to their death one group at a time, sorted by type. | A "general" gathers mixed armies, picks targets, retreats and remembers defeats. |
-| Little happens on island maps. | It lands with ferries and warships and sets up a forward base outside your town. |
-| Towers stop almost everything. | It brings mortars, howitzers and cannons and lays siege. |
-| An overrun town is the end. | It flees with some peasants and founds a new town elsewhere. |
-| Attacks have no rhythm. | Large waves, with 15 minutes of rest for you in between. |
-| Teams are fixed before the game. | Alliances with computer players during the game (key `L`). |
-| – | A language model can advise the computer players if you like. **Everything works without it.** |
+| Troops march to their death one group at a time. | A **general** plans the attacks: gather, choose a target, strike, retreat, learn. |
+| Little happens on island maps, and ships get stuck. | Joint landings with an escort, and **ships no longer jam**. |
+| The computer hoards resources. | It builds and trains in many places at once. |
+| Towers stop almost everything. | It brings mortars and lays siege. |
+| An overrun town is the end. | It flees and founds a new town. |
+| Attacks have no rhythm, teams are fixed. | Large waves with pauses, alliances during the game. |
 
-Missions and campaigns keep their old behaviour, apart from bug fixes.
+## All improvements
+
+Unless noted otherwise, they apply to random maps.
+
+### The general: planned attacks
+
+- Gathers new troops of all kinds into **mixed armies** at a rally point
+- Assesses the enemy: troops, towers, worthwhile targets, distance
+- Attacks only with superior strength and prefers weakly guarded places
+- **Retreats** when a battle is lost and remembers the place
+- Never sends a second army to the same target while the first is on its way
+- Marches in battle order: pikemen in front, shooters behind, guns in the rear, cavalry on the wings
+- Chooses targets in battle by unit type, for example cavalry against guns
+- Trains what is missing and what works against your army
+- Calls in the nearest armies when its own land is attacked
+- Cavalry raids during the whole game
+
+### Forward bases and sieges
+
+- Sets up a **base outside your town** with towers, a stable, an artillery depot and barracks
+- Trains soldiers right there and upgrades its towers at once
+- Builds several things in parallel; peasants no longer stand around at building sites
+- Produces **mortars, howitzers and cannons** to match the size of the army
+- Armies with guns keep out of reach and shell towers before they storm
+
+### Sea and islands
+
+- **Ships no longer get stuck:** the computer's ships slip past their own and allied ships
+- Builds ports, ferries and warships on its own when no enemy can be reached on foot
+- Several ferries load and land together, with peasants on board
+- Warships sail ahead, in fleets instead of one by one
+- Ferries look for another beach when one is blocked
+- Defends its coast with towers and ships, and researches frigates and ships of the line
+
+### Economy
+
+- Every peasant has work, and new storehouses appear where there still is wood and stone
+- Up to eight building sites at once, plus houses
+- Every idle barracks, stable and town hall gets an order
+- Trades surpluses on the market and helps allies with resources
+- Protects ports, mines and the town hall with towers, and upgrades them
+
+### Course of the game
+
+- **Waves with pauses:** 15 minutes of rest after a large attack, adjustable
+- **Flight and a new town** when the old one cannot be held, by ferry if need be
+- **Alliances** with computer players during the game, for gold or other resources (key `L`), only if the balance is kept
+- Weak computer players unite against one who is much stronger
+
+### Bug fixes and interface
+
+- Danger check, raids and army strength work again; towers and raids are aimed at the real enemies (also in missions)
+- Dead armies no longer block new ones, so crowds of idle troops outside barracks are gone
+- Resource bar with digit grouping (1.234.567), readable up to 100 million and more
+- `ai_general.log` shows what the computer players decide, and why
+
+## Optional: a language model as adviser
+
+The game can ask a language model for advice: **locally and free of charge with Ollama**, or
+online (Claude, Gemini, Grok or any OpenAI-compatible server). It is built in, no other
+program and no Python is needed.
+
+**Setup in three steps**
+
+1. Install [Ollama](https://ollama.com) and load a model:
+
+   ```
+   ollama pull qwen3:14b
+   ```
+
+2. In the game open **Options → AI Adviser (LLM)…**, choose the provider **Ollama (local)** and
+   click **Test connection**.
+3. Set `Adviser` to **On**, then **Apply**, and start a random map.
+
+A line below the resource bar shows that it is working. For Ollama on another computer, online
+providers and all messages see the **[full guide](docs/en/LLM-ADVISER.md)**.
+
+**What to expect:** The model only sets four values about once a minute: how much to spend on the
+army, attack or defend, preferred enemy, size of the armies. The general treats them as wishes.
+In our own games with `qwen3:14b` it made **little difference**: its advice was nearly always the
+same. The computer owes its new strength to the general, which works **without any model**. The
+adviser is an extra for people who like to experiment, and a base for more.
 
 ## Documentation
 
@@ -30,7 +110,7 @@ Missions and campaigns keep their old behaviour, apart from bug fixes.
 - [Installation](docs/en/INSTALLATION.md): install, go back to the original, build it yourself
 - [The general](docs/en/GENERAL.md): the rules the computer players follow, in detail
 - [Technical changes](docs/en/TECHNICAL-CHANGES.md): bug fixes and structure
-- [Connecting a language model](docs/en/LLM-ADVISER.md): Ollama or an online provider
+- **[Connecting a language model](docs/en/LLM-ADVISER.md)**: Ollama or an online provider, step by step
 - [README of the original project](docs/ORIGINAL-README.md) (English, Russian)
 
 ## Status
@@ -38,3 +118,5 @@ Missions and campaigns keep their old behaviour, apart from bug fixes.
 Work in progress. Versions are built automatically and tried out in real games,
 mostly on island maps against two "very hard" opponents. The newest features have
 often seen little testing, so all versions are marked as pre-releases.
+
+Missions and campaigns keep their old behaviour, apart from bug fixes.
