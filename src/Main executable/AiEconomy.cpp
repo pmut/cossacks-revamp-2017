@@ -1469,8 +1469,9 @@ static void Shipyards( City* CT, int Ferry, int WantFerries )
 			Own += 5;
 		}
 	}
-	int WantForce = 15 + Enemy * 3 / 2;
-	const int Limit = CT->Difficulty ? 60 + 30 * CT->Difficulty : 0;
+	const bool Fleet = AID_Focus( byte( NI ) ) == 4;
+	int WantForce = 15 + Enemy * ( Fleet ? 2 : 3 ) / ( Fleet ? 1 : 2 ) + ( Fleet ? 20 : 0 );
+	const int Limit = ( CT->Difficulty ? 60 + 30 * CT->Difficulty : 0 ) * ( Fleet ? 4 : 3 ) / 3;
 	WantForce = WantForce > Limit ? Limit : WantForce;
 	if (WantForce < 40 && XRESRC( NI, TreeID ) > 40000 && XRESRC( NI, GoldID ) > 40000)
 	{
@@ -1611,6 +1612,10 @@ static int GunsWanted( City* CT, byte Usage, int Men )
 	else
 	{
 		return 0;
+	}
+	if (AID_Focus( byte( CT->NI ) ) == 3)
+	{
+		N = N * 3 / 2;
 	}
 	return Men >= 40 && N < 2 ? 2 : N;
 }

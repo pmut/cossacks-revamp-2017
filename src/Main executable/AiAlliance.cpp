@@ -64,6 +64,8 @@ static int Left[8][8];                      //[A][B]: A left B in this tick, or 
 static int Ends[8];                         //he leaves his allies in this tick, or -1
 static int Pressed[8];                      //somebody is much stronger since, or -1
 static int LastStep = -1;
+static int Offered[8][8];                   //[A][B]: A offered B an alliance in this tick, or -1
+static const int kOffer = 5 * kMinute;
 
 void AIA_Reset( byte NI )
 {
@@ -77,6 +79,7 @@ void AIA_Reset( byte NI )
 	for (int i = 0; i < 8; i++)
 	{
 		Left[NI][i] = -1;
+		Offered[NI][i] = -1;
 	}
 	LastStep = -1;
 }
@@ -270,6 +273,10 @@ void AIA_Ask( byte NI, byte With, byte Res, AiaOffer* Out )
 	if (With < 7 && NI < 7 && Res < 8)
 	{
 		Out->Price = PriceOf( S, NI, With, Res );
+		if (Recent( Offered[With][NI], kOffer ))
+		{//His own idea
+			Out->Price = ( Out->Price / 2 + 99 ) / 100 * 100;
+		}
 		if (Out->Answer == AIA_OK && XRESRC( NI, Res ) < Out->Price)
 		{
 			Out->Answer = AIA_TOO_POOR;
@@ -419,6 +426,75 @@ void DoCmdAlliance( byte NI, byte Kind, byte With, byte Res )
 
 //-------------------------------------------------------------------------//
 
+//May A propose an alliance to B?
+static bool MayPropose( const int* S, int A, int B )
+{
+	AiaOffer O;
+	memset( &O, 0, sizeof( O ) );
+	if (Judge( S, A, B, &O ) != AIA_OK || Recent( Offered[A][B], 2 * kOffer ))
+	{
+		return false;
+	}
+	if (!NATIONS[B].AI_Enabled)
+	{//His human friends would have to agree as well
+		return !ForeignHuman( SideOf( A ), SideOf( B ) & ~( 1 << B ) ) && !ForeignHuman( SideOf( B ), SideOf( A ) );
+	}
+	return AIG_MayUnite() && !ForeignHuman( 0, SideOf( A ) ) && !ForeignHuman( 0, SideOf( B ) );
+}
+
+int AIA_PossibleAllies( byte NI )
+{
+	int S[8];
+	Strengths( S );
+	int M = 0;
+	for (int i = 0; i < 7; i++)
+	{
+		M |= NI < 7 && MayPropose( S, NI, i ) ? 1 << i : 0;
+	}
+	return M;
+}
+
+//The richer one helps the other
+static void HelpPoor( int A, int B )
+{
+	const int Rich = XRESRC( A, GoldID ) >= XRESRC( B, GoldID ) ? A : B;
+	const int Poor = Rich == A ? B : A;
+	const int Gift = XRESRC( Rich, GoldID ) / 10;
+	if (Gift > 0)
+	{
+		AddXRESRC( Rich, GoldID, -Gift );
+		AddXRESRC( Poor, GoldID, Gift );
+	}
+}
+
+void AIA_Propose( byte NI, byte With )
+{
+	if (NI > 6 || With > 6 || !NATIONS[NI].AI_Enabled)
+	{
+		return;
+	}
+	int S[8];
+	Strengths( S );
+	if (!MayPropose( S, NI, With ))
+	{
+		return;
+	}
+	Offered[NI][With] = tmtmt;
+	char a[40], b[40], t[200];
+	NameOf( NI, a );
+	NameOf( With, b );
+	if (!NATIONS[With].AI_Enabled)
+	{
+		sprintf( t, "%s offers %s an alliance at half price for 5 minutes (key L)", a, b );
+		Say( NI, t );
+		return;
+	}
+	HelpPoor( NI, With );
+	Unite( NI, With );
+	sprintf( t, "%s and %s are allies now", a, b );
+	Say( NI, t );
+}
+
 //Two weak computer players who are not friends of each other
 static void UniteWeak( const int* S )
 {
@@ -473,15 +549,7 @@ static void UniteWeak( const int* S )
 	{
 		return;
 	}
-	//The richer one helps the other
-	const int Rich = XRESRC( BestA, GoldID ) >= XRESRC( BestB, GoldID ) ? BestA : BestB;
-	const int Poor = Rich == BestA ? BestB : BestA;
-	const int Gift = XRESRC( Rich, GoldID ) / 10;
-	if (Gift > 0)
-	{
-		AddXRESRC( Rich, GoldID, -Gift );
-		AddXRESRC( Poor, GoldID, Gift );
-	}
+	HelpPoor( BestA, BestB );
 	char a[40], b[40], t[200];
 	NameOf( BestA, a );
 	NameOf( BestB, b );

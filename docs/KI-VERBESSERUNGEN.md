@@ -114,24 +114,13 @@ Befehlspuffer, wird also aufgezeichnet und an alle Mitspieler verteilt.
 
 ### 4. LLM-Anbindung (eingebaut)
 
-Ein Sprachmodell kann die vier Stellschrauben etwa einmal pro Minute setzen. Es
-steuert keine Einheiten.
+Seit 1.42-ai21 stellt das Modell nicht mehr die vier Regler, sondern entwirft alle paar Minuten einen
+Feldzugsplan. Dafür gibt es vier weitere Direktiven, ebenfalls über Spielbefehl 97: Ort (4), Rolle (5),
+Schwerpunkt (6) und Bündnisangebot (7). Die alten Regler bleiben auf „automatisch“.
 
-```
-Spielschleife ──Lage──▶ Hintergrund-Thread ──HTTP + Bearer-Token──▶ Modell
-Spielschleife ◀─Werte── Hintergrund-Thread ◀──────── JSON-Antwort ──┘
-```
-
-- Die Anfrage läuft in einem Hintergrund-Thread; das Spiel wartet nie auf
-  das Netzwerk.
-- Antwortet das Modell nicht oder unsinnig, spielt die KI einfach weiter wie
-  ohne Anbindung. Jeder Wert wird geprüft und auf den erlaubten Bereich
-  begrenzt.
-- Menschliche Spieler werden nie gesteuert.
-- Eingerichtet wird alles im Spiel unter **Options → AI Adviser (LLM)…**:
-  Anbieter, Adresse, Modell, API-Key (Strg+V fügt ein) und Abfrageintervall.
-  „Test connection“ prüft die Verbindung sofort. Es wird kein weiteres
-  Programm gebraucht; das Spiel nutzt die HTTP-Bibliothek von Windows.
+Die Anfrage läuft in einem Hintergrund-Thread; das Spiel wartet nie auf das Netzwerk. Antwortet das Modell
+nicht oder unsinnig, plant der General allein. Jeder Wert wird geprüft. Einzelheiten:
+[LLM-ANBINDUNG.md](LLM-ANBINDUNG.md).
 
 ## Installieren und einrichten
 

@@ -15,7 +15,7 @@
 
 struct LlmSettings
 {
-	int Enabled;        //0/1
+	int Enabled;        //0 off, 1 on, 2/3 comparison: only the 1st, 3rd ... / 2nd, 4th ... computer player
 	int Provider;       //index into LLM_ProviderName
 	char BaseUrl[256];  //OpenAI-compatible endpoint without /chat/completions
 	char Model[128];

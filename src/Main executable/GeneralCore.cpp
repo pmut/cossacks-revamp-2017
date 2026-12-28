@@ -21,6 +21,8 @@ static const int kBaseDist = 28;    //targets farther away get a forward base fi
 static const int kWaveBig = 150;    //so many attackers make a large attack
 static const int kWaveMax = 21000;  //about 6 minutes: then it is enough in any case
 static const int kWaveQuiet = 3500; //about a minute without an attack: it is over
+static const int kPlanArea = 12;    //targets this near to the place of the plan belong to it
+static const int kPlanFails = 2;    //so many defeats there, and the plan is dropped
 static const int kShore = 9;        //a landing nearer to a building is under fire
 
 int AIG_Dist( int dx, int dy )
@@ -231,6 +233,41 @@ static void SetState( AigBrain* B, int Id, int State, int x, int y, int Tick )
 	A->Stuck = 0;
 }
 
+void AIG_AddOp( AigBrain* B, int x, int y, int Sent, int Left, int Result, int Tick )
+{
+	AigOp* O = &B->Ops[B->NOps % AIG_MAXOPS];
+	O->Tick = Tick;
+	O->X = x;
+	O->Y = y;
+	O->Sent = Sent;
+	O->Left = Left;
+	O->Result = Result;
+	B->NOps++;
+	B->Won += Result == AIG_TAKEN;
+	B->Lost += Result == AIG_BEATEN || Result == AIG_BASELOST;
+}
+
+//Does the place belong to the campaign plan, and is the plan still good?
+static bool Planned( const AigBrain* B, const AigInput& In, int x, int y )
+{
+	return In.PlanTick && !( B && B->PlanTick == In.PlanTick && B->PlanFails >= kPlanFails )
+		&& AIG_Dist( x - In.PlanX, y - In.PlanY ) <= kPlanArea;
+}
+
+//An army was beaten here
+static void Failed( AigBrain* B, const AigInput& In, int x, int y )
+{
+	if (B->PlanTick != In.PlanTick)
+	{
+		B->PlanTick = In.PlanTick;
+		B->PlanFails = 0;
+	}
+	if (In.PlanTick && AIG_Dist( x - In.PlanX, y - In.PlanY ) <= kPlanArea)
+	{
+		B->PlanFails++;
+	}
+}
+
 //Strength an attack on this place needs, in the general's opinion
 static int NeedFor( const AigBrain* B, const AigInput& In, int x, int y, int Percent )
 {
@@ -297,6 +334,10 @@ static int ChooseTarget( const AigBrain* B, const AigInput& In, int Id, int x, i
 		if (S.Human)
 		{
 			Value = Value * 3 / 2;
+		}
+		if (Planned( B, In, S.X, S.Y ))
+		{
+			Value *= 4;
 		}
 		//The easier, the better: up to twice for a hopeless defence
 		int Ease = 100 + 100 * ( Power - Need ) / ( Power > 0 ? Power : 1 );
@@ -395,13 +436,16 @@ void AIG_Think( AigBrain* B, const AigInput& In, AigOrder* Out )
 		}
 		int Enemy = AIG_PowerNear( In, A.X, A.Y, kLocal, true );
 		int AtTarget = AIG_Dist( A.X - St->X, A.Y - St->Y ) <= kArrived;
-		bool Losing = Enemy > 0 && ( Near[i] * 100 < Enemy * 60
-			|| ( Near[i] * 100 < St->StartPower * 35 && Near[i] < Enemy ) );
+		//A diversion does not fight to the end
+		bool Losing = Enemy > 0 && ( Near[i] * 100 < Enemy * ( In.Diversion ? 80 : 60 )
+			|| ( Near[i] * 100 < St->StartPower * ( In.Diversion ? 55 : 35 ) && Near[i] < Enemy ) );
 		bool TooStrong = !AtTarget && !Enemy && Near[i] * 100 < NeedFor( B, In, St->X, St->Y, 100 ) * KeepGoing;
 		if (Losing)
 		{//Remember the place, so that the next army is stronger or goes elsewhere
 			Remember( B, St->X, St->Y, Enemy + ( St->StartPower - Near[i] > 0 ? ( St->StartPower - Near[i] ) / 2 : 0 ), In.Tick );
 			Say( In, "army %d (%d) breaks off at %d,%d, enemy strength %d", A.Id, Near[i], St->X, St->Y, Enemy );
+			AIG_AddOp( B, St->X, St->Y, St->StartPower, Near[i], AIG_BEATEN, In.Tick );
+			Failed( B, In, St->X, St->Y );
 			B->Retreats++;
 			SetState( B, A.Id, AIG_RETREAT, In.RallyX, In.RallyY, In.Tick );
 			continue;
@@ -410,6 +454,7 @@ void AIG_Think( AigBrain* B, const AigInput& In, AigOrder* Out )
 		{
 			Remember( B, St->X, St->Y, Near[i] / 2, In.Tick );
 			Say( In, "army %d (%d) gives up the march to %d,%d", A.Id, Near[i], St->X, St->Y, 0 );
+			AIG_AddOp( B, St->X, St->Y, St->StartPower, Near[i], AIG_GAVEUP, In.Tick );
 			SetState( B, A.Id, AIG_RETREAT, In.RallyX, In.RallyY, In.Tick );
 			continue;
 		}
@@ -440,6 +485,8 @@ void AIG_Think( AigBrain* B, const AigInput& In, AigOrder* Out )
 		}
 		if (St->Quiet >= 6 || TooStrong)
 		{//Target taken (or no longer possible): next one from here, or home
+			AIG_AddOp( B, St->X, St->Y, St->StartPower, Near[i],
+				St->Quiet < 6 ? AIG_TURNED : ( St->Stuck >= 12 ? AIG_GAVEUP : AIG_TAKEN ), In.Tick );
 			int T = Near[i] * 100 < St->StartPower * 40 ? -1
 				: ChooseTarget( B, In, A.Id, A.X, A.Y, Near[i], 120 );
 			if (T >= 0 && AIG_Dist( In.Spots[T].X - St->X, In.Spots[T].Y - St->Y ) <= 2 && St->Quiet >= 6)
@@ -596,6 +643,10 @@ void AIG_Think( AigBrain* B, const AigInput& In, AigOrder* Out )
 		MinUnits = 80;
 	}
 	MinUnits *= In.SizeFactor > 1 ? In.SizeFactor : 1;
+	if (In.Diversion)
+	{
+		MinUnits = MinUnits * 2 / 3;
+	}
 	for (int i = 0; i < N; i++)
 	{
 		if (B->Army[In.Armies[i].Id].State == AIG_ATTACK)
@@ -622,7 +673,7 @@ void AIG_Think( AigBrain* B, const AigInput& In, AigOrder* Out )
 		//against something that is defended.
 		int Waited = In.Tick - Wait;
 		int Percent = 170 - 60 * ( Waited > kPatience ? kPatience : Waited ) / kPatience;
-		if (In.Stance == 2)
+		if (In.Stance == 2 || In.Diversion)
 		{
 			Percent -= 20;
 		}
@@ -770,6 +821,11 @@ void AIG_ThinkAway( AigBrain* B, const AigInput& In, AigOrder* Out )
 			}
 			Choose = !Left || St->Quiet >= 25 || In.Tick - St->Since > kMarchMax;
 		}
+		if (Choose && St->State == AIG_ATTACK && St->StartPower)
+		{
+			AIG_AddOp( B, St->X, St->Y, St->StartPower, A.Power, St->Quiet >= 25 || In.Tick - St->Since > kMarchMax ? AIG_GAVEUP : AIG_TAKEN, In.Tick );
+			St->StartPower = 0;
+		}
 		if (Choose && !In.Peace && Out[i].MergeInto < 0)
 		{
 			//Nobody can go home, so the least bad place will do in the end
@@ -837,7 +893,7 @@ int AIG_ChooseCoast( const AigInput& In, const AigBrain* B, const AigCoast* C, i
 			{
 				continue;
 			}
-			int V = S.Value * ( S.Nation == In.TargetNation ? 2 : 1 );
+			int V = S.Value * ( S.Nation == In.TargetNation ? 2 : 1 ) * ( Planned( B, In, S.X, S.Y ) ? 5 : 1 );
 			Value += V * 20 / ( 10 + D );
 			if (S.Building && D < NearestD && In.Distance( C[i].X, C[i].Y, S.X, S.Y, In.User ) >= 0)
 			{

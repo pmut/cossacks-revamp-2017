@@ -365,17 +365,21 @@ bool AsInt( const JVal* V, int* Out )
 	return false;
 }
 
-int Clamp( const JVal* V, int Low, int High, int Default )
-{
-	int X;
-	if (!AsInt( V, &X ))
-	{
-		return Default;
-	}
-	return X < Low ? Low : ( X > High ? High : X );
-}
+const char* kKind[5] = { "town", "mine", "port", "barracks", "buildings" };
+const char* kFocus[5] = { "balanced", "infantry", "cavalry", "siege", "fleet" };
+const char* kResult[6] = { "unknown", "success", "beaten", "gave up", "turned back, enemy too strong", "forward base lost" };
 
-const char* kDirectiveNames[LLM_NDIRECTIVES] = { "military", "stance", "target", "armysize" };
+//Compass direction of a place on the map
+const char* Where( int X, int Y, int Size )
+{
+	static const char* Name[9] = { "north-west", "north", "north-east", "west", "centre", "east", "south-west", "south", "south-east" };
+	int T = Size > 0 ? Size : 1;
+	int cx = X * 3 / T;
+	int cy = Y * 3 / T;
+	cx = cx < 0 ? 0 : ( cx > 2 ? 2 : cx );
+	cy = cy < 0 ? 0 : ( cy > 2 ? 2 : cy );
+	return Name[cy * 3 + cx];
+}
 
 } //namespace
 
@@ -384,93 +388,162 @@ const char* kDirectiveNames[LLM_NDIRECTIVES] = { "military", "stance", "target",
 const char* LlmCore_SystemPrompt()
 {
 	return
-		"You advise the computer players in the real-time strategy game "
-		"Cossacks: Back to War (17th/18th century Europe). Each computer player already "
-		"builds its town and army by a fixed script. You do not control units. You only "
-		"set four dials per computer player, and you are asked again about once a minute.\n"
+		"You are the chief of staff of the computer players in the real-time strategy "
+		"game Cossacks: Back to War (17th/18th century Europe). Each of them has a "
+		"general who gathers armies, marches, lands with ferries, sets up forward bases, "
+		"fights and retreats on his own. You do not command units. Every few minutes you "
+		"make the campaign plan: where to strike next, who ties the enemy down, and what "
+		"to train for it.\n"
 		"\n"
-		"Dials:\n"
-		"- military: 1 = produce as scripted, 2..4 = spend a larger share of the stock "
-		"on army units and build extra barracks and stables. 0 = let the game decide "
-		"from the size of the stock. Raise it when the player is rich, when an enemy "
-		"army is close to its town, or when it is clearly weaker than its enemies. "
-		"Lower it when one resource is almost empty.\n"
-		"- stance: 0 = as scripted, 1 = defend (armies stay near the town), "
-		"2 = attack. Use stance 1 and military 4 only while enemy_units_near_town is "
-		"above 0. Enemy ships alone are NO reason for stance 1: soldiers cannot fight "
-		"ships, and the game builds towers and warships by itself; answer ships with "
-		"stance 0 or 2. A player with a large army who waits at home loses the game: "
-		"use stance 2 for him.\n"
-		"- target: nation number of the enemy to attack first, or null for the nearest "
-		"enemy. Only nations on another team are valid. All computer players form one "
-		"side against the human players (computer: false): give every computer player "
-		"the same human player as target, so that they strike together, preferably the "
-		"weakest or nearest human. Choose another computer player as target only when "
-		"no human player is left on the map.\n"
-		"- armysize: 1..4. Armies wait until they are this many times the usual size "
-		"before they march. Use 1 early, 2 or 3 against a strong defender with many "
-		"towers or a large army, so that the player stops sending small groups to die.\n"
+		"For every nation in \"make_plans_for\" choose:\n"
+		"- target: the id of ONE of its own \"options\", or null if there are none. The "
+		"general attacks there as soon as he is strong enough, also over the sea.\n"
+		"- role: \"main\" for the decisive attack, \"diversion\" for a smaller, earlier "
+		"attack at another place that draws defenders away. Diversions only make sense if "
+		"an ally makes the main attack against the same enemy.\n"
+		"- focus: what to train more of: \"balanced\", \"infantry\", \"cavalry\", \"siege\" "
+		"or \"fleet\".\n"
+		"- ally: the number of ONE nation from its \"possible_allies\", or null. Propose an "
+		"alliance if one enemy is much stronger than everybody else.\n"
+		"- reason: one short sentence that names the numbers you based it on.\n"
 		"\n"
-		"Coordinate the computer players: they should attack at the same time (all "
-		"stance 2 when they are ready, armysize 1 or 2 then) rather than one after "
-		"another. A player whose town is attacked defends; its allies may then "
-		"attack the attacker's home to draw his army back.\n"
+		"How to plan:\n"
+		"- Compare \"defence\" of an option with \"army\" of the nation. Below half of it: a good "
+		"target. Above it: only worth it if nothing else is left.\n"
+		"- Read \"last_operations\". If an attack was beaten somewhere, do not simply repeat it: "
+		"take another place, or focus on what was missing.\n"
+		"- Mines and ports are usually weakly defended, and without them an enemy runs out of "
+		"money. Towns decide the war.\n"
+		"- Many towers: siege (mortars outrange towers). Enemy with much cavalry: infantry. "
+		"Enemy with many shooters or guns: cavalry. Options over the sea and a fleet weaker "
+		"than the enemy's: fleet.\n"
+		"- Allied computer players choose different places of the same enemy, one main and one "
+		"diversion. Nations that are not allied plan for themselves.\n"
+		"- A human player (computer: false) is the most dangerous enemy.\n"
+		"- Do not give every nation the same plan out of habit. Use its own numbers.\n"
 		"\n"
-		"Facts about the state you receive: two nations are allies if their team_mask "
-		"values share a bit. peace_time_left > 0 means nobody may attack yet: use the "
-		"time to grow (stance 0, armysize 2 or more). Resources below about 2000 are "
-		"nearly empty, above 40000 is rich.\n"
+		"Facts: \"allies\" lists the friends of a nation. Strength values are comparable: a "
+		"musketeer counts about 14, a tower 160. \"phase\" pause means that the next large "
+		"wave is being prepared, so plan for that wave.\n"
 		"\n"
 		"Answer with one JSON object and nothing else:\n"
-		"{\"orders\": [{\"nation\": <number>, \"military\": <0-4>, \"stance\": <0-2>, "
-		"\"target\": <number or null>, \"armysize\": <1-4>, \"reason\": \"<one short sentence>\"}]}\n"
-		"Give exactly one entry for every computer player listed in the question.";
+		"{\"plans\": [{\"nation\": <number>, \"target\": <option id or null>, \"role\": \"main\", "
+		"\"focus\": \"balanced\", \"ally\": <number or null>, \"reason\": \"<one short sentence>\"}]}\n"
+		"Give exactly one entry for every nation in \"make_plans_for\".";
 }
 
 std::string LlmCore_BuildQuestion( const LlmState& S, int* NAdvise )
 {
 	std::string Q;
-	Append( Q, "{\"peace_time_left\":%d", S.PeaceTimeLeft );
-	Append( Q, ",\"game_tick\":%d,\"nations\":[", S.Tick );
+	Append( Q, "{\"peace_seconds_left\":%d", S.PeaceTimeLeft );
+	Q += S.Phase == 2 ? ",\"phase\":\"pause\"" : ( S.Phase == 1 ? ",\"phase\":\"attack\"" : ",\"phase\":\"open\"" );
+	if (S.Phase == 2)
+	{
+		Append( Q, ",\"next_wave_in_minutes\":%d", S.PauseMinutes );
+	}
+	Q += ",\"nations\":[";
 	for (int i = 0; i < S.N; i++)
 	{
 		const LlmNation& N = S.Nations[i];
 		Append( Q, i ? ",{\"nation\":%d" : "{\"nation\":%d", N.Nation );
 		Q += N.Computer ? ",\"computer\":true" : ",\"computer\":false";
-		Append( Q, ",\"team_mask\":%d", N.TeamMask );
-		Append( Q, ",\"resources\":{\"wood\":%d", N.Res[0] );
-		Append( Q, ",\"gold\":%d", N.Res[1] );
-		Append( Q, ",\"stone\":%d", N.Res[2] );
-		Append( Q, ",\"food\":%d", N.Res[3] );
-		Append( Q, ",\"iron\":%d", N.Res[4] );
-		Append( Q, ",\"coal\":%d}", N.Res[5] );
-		Append( Q, ",\"units\":{\"peasants\":%d", N.Units[0] );
+		Q += ",\"allies\":[";
+		int Friends = 0;
+		for (int k = 0; k < S.N; k++)
+		{
+			if (k != i && ( S.Nations[k].TeamMask & N.TeamMask ))
+			{
+				Append( Q, Friends ? ",%d" : "%d", S.Nations[k].Nation );
+				Friends++;
+			}
+		}
+		Append( Q, "],\"army\":%d", N.Power );
 		Append( Q, ",\"infantry\":%d", N.Units[1] );
 		Append( Q, ",\"cavalry\":%d", N.Units[2] );
-		Append( Q, ",\"artillery\":%d", N.Units[3] );
-		Append( Q, ",\"ships\":%d}", N.Units[4] );
-		Append( Q, ",\"buildings\":{\"total\":%d", N.Buildings );
+		Append( Q, ",\"guns\":%d", N.Units[3] );
+		Append( Q, ",\"fleet\":%d", N.Fleet );
+		Append( Q, ",\"peasants\":%d", N.Units[0] );
 		Append( Q, ",\"towers\":%d", N.Towers );
-		Append( Q, ",\"barracks_and_stables\":%d", N.ArmyProducers );
-		Q += N.Market ? ",\"market\":true}" : ",\"market\":false}";
-		Append( Q, ",\"enemy_units_near_town\":%d", N.EnemyNearTown );
-		Append( Q, ",\"enemy_ships_near_town\":%d", N.EnemyShipsNearTown );
-		Append( Q, ",\"buildings_lost_recently\":%d", N.BuildingsLost );
-		Q += N.UnderAttack ? ",\"under_attack\":true" : ",\"under_attack\":false";
-		Q += ",\"current\":{";
-		for (int d = 0; d < LLM_NDIRECTIVES; d++)
+		Append( Q, ",\"barracks\":%d", N.ArmyProducers );
+		Append( Q, ",\"gold\":%d", N.Res[1] );
+		Append( Q, ",\"iron\":%d", N.Res[4] );
+		Append( Q, ",\"food\":%d", N.Res[3] );
+		if (N.UnderAttack)
 		{
-			Q += d ? ",\"" : "\"";
-			Q += kDirectiveNames[d];
-			Append( Q, "\":%d", N.Directive[d] );
+			Q += ",\"town_under_attack\":true";
 		}
-		Q += "}}";
+		if (N.Advised)
+		{
+			Append( Q, ",\"ferries\":%d", N.Ferries );
+			Q += N.BaseReady == 2 ? ",\"forward_base\":\"ready\"" : ( N.BaseReady ? ",\"forward_base\":\"being set up\"" : ",\"forward_base\":\"none\"" );
+			Q += ",\"options\":[";
+			for (int k = 0; k < N.NOptions; k++)
+			{
+				const LlmOption& O = N.Options[k];
+				Append( Q, k ? ",{\"id\":%d" : "{\"id\":%d", k + 1 );
+				Append( Q, ",\"enemy\":%d,\"what\":\"", O.Owner );
+				Q += kKind[O.Kind < 0 || O.Kind > 4 ? 4 : O.Kind];
+				Q += "\",\"where\":\"";
+				Q += Where( O.X, O.Y, S.MapSize );
+				Append( Q, "\",\"worth\":%d", O.Value );
+				Append( Q, ",\"defence\":%d", O.Defence );
+				Append( Q, ",\"towers\":%d", O.Towers );
+				Append( Q, ",\"distance\":%d", O.Distance );
+				Q += O.Sea ? ",\"way\":\"sea\"" : ",\"way\":\"land\"";
+				if (O.Beaten)
+				{
+					Append( Q, ",\"beaten_there_by\":%d", O.Beaten );
+				}
+				Q += "}";
+			}
+			Q += "],\"last_operations\":[";
+			for (int k = 0; k < N.NOps; k++)
+			{
+				const LlmOp& O = N.Ops[k];
+				Append( Q, k ? ",{\"minutes_ago\":%d" : "{\"minutes_ago\":%d", O.MinutesAgo );
+				if (O.Owner >= 0)
+				{
+					Append( Q, ",\"enemy\":%d", O.Owner );
+				}
+				Q += ",\"where\":\"";
+				Q += Where( O.X, O.Y, S.MapSize );
+				//Which of the options is it?
+				bool Closed = false;
+				for (int o = 0; o < N.NOptions; o++)
+				{
+					int dx = N.Options[o].X - O.X;
+					int dy = N.Options[o].Y - O.Y;
+					if (dx * dx + dy * dy <= 144)
+					{
+						Append( Q, "\",\"option\":%d", o + 1 );
+						Closed = true;
+						break;
+					}
+				}
+				Append( Q, Closed ? ",\"sent\":%d" : "\",\"sent\":%d", O.Sent );
+				Append( Q, ",\"left\":%d,\"result\":\"", O.Left );
+				Q += kResult[O.Result < 0 || O.Result > 5 ? 0 : O.Result];
+				Q += "\"}";
+			}
+			Q += "],\"possible_allies\":[";
+			int Any = 0;
+			for (int k = 0; k < 7; k++)
+			{
+				if (( N.AllyMask >> k ) & 1)
+				{
+					Append( Q, Any ? ",%d" : "%d", k );
+					Any++;
+				}
+			}
+			Q += "]";
+		}
+		Q += "}";
 	}
-	Q += "],\"computer_players_to_advise\":[";
+	Q += "],\"make_plans_for\":[";
 	int Count = 0;
 	for (int i = 0; i < S.N; i++)
 	{
-		if (S.Nations[i].Computer)
+		if (S.Nations[i].Computer && S.Nations[i].Advised)
 		{
 			Append( Q, Count ? ",%d" : "%d", S.Nations[i].Nation );
 			Count++;
@@ -731,10 +804,10 @@ int LlmCore_ParseOrders( const std::string& Content, const LlmState& S,
 		*Error = "the model's answer is not valid JSON";
 		return -1;
 	}
-	const JVal* Orders = Root.Get( "orders" );
+	const JVal* Orders = Root.Get( "plans" );
 	if (!Orders || Orders->T != JVal::Arr)
 	{
-		*Error = "the model's answer has no 'orders' list";
+		*Error = "the model's answer has no 'plans' list";
 		return -1;
 	}
 
@@ -765,7 +838,7 @@ int LlmCore_ParseOrders( const std::string& Content, const LlmState& S,
 				Me = &S.Nations[k];
 			}
 		}
-		if (!Me || !Me->Computer)
+		if (!Me || !Me->Computer || !Me->Advised)
 		{
 			continue;
 		}
@@ -783,32 +856,66 @@ int LlmCore_ParseOrders( const std::string& Content, const LlmState& S,
 		}
 
 		LlmDecision D;
+		memset( &D, 0, sizeof( D ) );
 		D.Nation = Nation;
-		D.Value[0] = Clamp( O.Get( "military" ), 0, 4, 0 );
-		D.Value[1] = Clamp( O.Get( "stance" ), 0, 2, 0 );
-		D.Value[2] = 0;
-		const JVal* TV = O.Get( "target" );
-		if (TV && TV->T == JVal::Num && double( int( TV->N ) ) == TV->N)
-		{//A nation on the map, not itself, not an ally
-			int Target = int( TV->N );
+		//Only one of the places the general has offered
+		int Id;
+		const LlmOption* Place = 0;
+		if (AsInt( O.Get( "target" ), &Id ) && Id >= 1 && Id <= Me->NOptions)
+		{
+			Place = &Me->Options[Id - 1];
+			D.Value[LLM_PLACE] = 1 + Place->X + Place->Y * 1024;
+			D.Value[LLM_TARGET] = Place->Owner + 1;
+		}
+		const JVal* Role = O.Get( "role" );
+		if (Place && Role && Role->T == JVal::Str && Role->S == "diversion")
+		{//Pointless without a friend who makes the main attack
 			for (int k = 0; k < S.N; k++)
 			{
-				const LlmNation& T = S.Nations[k];
-				if (T.Nation == Target && Target != Nation && !( T.TeamMask & Me->TeamMask ))
+				const LlmNation& F = S.Nations[k];
+				if (F.Nation != Nation && F.Computer && ( F.TeamMask & Me->TeamMask ))
 				{
-					D.Value[2] = Target + 1;
+					D.Value[LLM_ROLE] = 1;
 				}
 			}
 		}
-		D.Value[3] = Clamp( O.Get( "armysize" ), 1, 4, 1 );
+		const JVal* Focus = O.Get( "focus" );
+		for (int k = 1; k < 5 && Focus && Focus->T == JVal::Str; k++)
+		{
+			if (Focus->S == kFocus[k])
+			{
+				D.Value[LLM_FOCUS] = k;
+			}
+		}
+		int Ally;
+		if (AsInt( O.Get( "ally" ), &Ally ) && Ally >= 0 && Ally < 7 && ( ( Me->AllyMask >> Ally ) & 1 ))
+		{
+			D.Value[LLM_ALLY] = Ally + 1;
+		}
 		Out[Count++] = D;
 
 		if (Log)
 		{
-			char b[160];
-			sprintf( b, "nation %d: military %d, stance %d, target %d, armysize %d -- ",
-				Nation, D.Value[0], D.Value[1], D.Value[2] ? D.Value[2] - 1 : -1, D.Value[3] );
+			char b[200];
+			if (Place)
+			{
+				sprintf( b, "nation %d: %s against the %s of nation %d in the %s (%d,%d; defence %d, own army %d)", Nation,
+					D.Value[LLM_ROLE] ? "diversion" : "main attack", kKind[Place->Kind < 0 || Place->Kind > 4 ? 4 : Place->Kind],
+					Place->Owner, Where( Place->X, Place->Y, S.MapSize ), Place->X, Place->Y, Place->Defence, Me->Power );
+			}
+			else
+			{
+				sprintf( b, "nation %d: no target", Nation );
+			}
 			*Log += b;
+			sprintf( b, ", focus %s", kFocus[D.Value[LLM_FOCUS]] );
+			*Log += b;
+			if (D.Value[LLM_ALLY])
+			{
+				sprintf( b, ", alliance with %d", Ally );
+				*Log += b;
+			}
+			*Log += " -- ";
 			const JVal* Reason = O.Get( "reason" );
 			if (Reason && Reason->T == JVal::Str)
 			{

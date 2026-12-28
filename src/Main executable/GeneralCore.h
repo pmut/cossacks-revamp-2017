@@ -17,6 +17,7 @@
 #define AIG_MAXARMIES 128
 #define AIG_MAXSPOTS  1024
 #define AIG_MAXMEMORY 24
+#define AIG_MAXOPS    8
 
 enum AigClass
 {
@@ -75,6 +76,24 @@ struct AigMemory
 	int Tick;
 };
 
+//How an operation ended
+enum AigResult
+{
+	AIG_TAKEN = 1,  //nothing left there
+	AIG_BEATEN,
+	AIG_GAVEUP,     //took too long, or nothing could be done there
+	AIG_TURNED,     //turned back, the enemy had become too strong
+	AIG_BASELOST    //a forward base was lost
+};
+
+struct AigOp
+{
+	int Tick;       //when it ended
+	int X, Y;
+	int Sent, Left; //own strength at the beginning and at the end
+	int Result;
+};
+
 struct AigArmyState
 {
 	int State;
@@ -99,6 +118,11 @@ struct AigBrain
 	int Retreats;
 	AigArmyState Army[AIG_MAXARMIES];
 	AigMemory Memory[AIG_MAXMEMORY];
+	AigOp Ops[AIG_MAXOPS]; //the latest operations, a ring
+	int NOps;       //all of them
+	int Won, Lost;  //places taken, armies beaten
+	int PlanTick;   //the campaign plan PlanFails belongs to
+	int PlanFails;  //armies beaten at the place of the plan
 };
 
 //Travel distance in cells between two places, or -1 if there is no way
@@ -115,6 +139,11 @@ struct AigInput
 	int Stance;          //1 = stay home, 2 = attack early
 	int TargetNation;    //preferred enemy, or -1
 	int SizeFactor;      //1..4: gather more before marching
+	//Campaign plan: the place to strike next. It only makes this place more
+	//attractive; whether an attack can succeed is judged as always.
+	int PlanTick;        //when it was made, 0 = no plan
+	int PlanX, PlanY;
+	int Diversion;       //1 = tie the enemy down: early, small, and break off soon
 
 	//Everything of the enemy is behind closed walls: the wall to breach,
 	//at a place that can be reached. Used if WallX >= 0.
@@ -165,6 +194,8 @@ struct AigCoast
 //others of the same operation land there, stay within Reach cells of them.
 //B (may be null): places where we were beaten count as defended.
 int AIG_ChooseCoast( const AigInput& In, const AigBrain* B, const AigCoast* C, int N, int Power, int NearX, int NearY, int Reach );
+//Notes the end of an operation
+void AIG_AddOp( AigBrain* B, int x, int y, int Sent, int Left, int Result, int Tick );
 //We were beaten here by this strength
 void AIG_RememberPlace( AigBrain* B, int x, int y, int Power, int Tick );
 

@@ -16,11 +16,19 @@ needed. Installing the patch: [INSTALLATION.md](INSTALLATION.md).
 
 ## What to expect
 
-Do not expect too much. In the last two test games with `qwen3:14b` the model wanted the highest
-military setting in 98 % of its orders and never changed the size of the armies; in most answers all
-computer players got the same orders. The general, which works without a model, decides about
-targets, retreats and landings anyway. There has been no direct comparison with and without the
-adviser. Larger models may do better; this has not been tested.
+Up to 1.42-ai20, not much: the model could only set four dials, and `qwen3:14b` nearly always chose the
+same values. **Since 1.42-ai21 it makes campaign plans** (part 2). Whether it plans better than the general
+alone is an open question. That is what the comparison is for.
+
+## Comparing: with and without the adviser
+
+1. Start a **new** random map with two computer players of the same level, preferably not in one team.
+2. As `Adviser` choose **Compare: only the 1st, 3rd ...**. Only the first computer player gets plans.
+3. After the game look at the lines with `compare:` in `ai_general.log`: score, strength, soldiers lost,
+   places taken and attacks beaten, each marked "with adviser" or "without adviser".
+4. Repeat with **Compare: only the 2nd, 4th ...**, so that the better starting place does not decide.
+
+A single game proves little; it takes several to show a direction.
 
 ## Part 1: Setup
 
@@ -31,12 +39,12 @@ Replay".
 
 | Field | Meaning |
 |---|---|
-| Adviser | `Off` or `On`. |
+| Adviser | `Off`, `On` or one of the two comparisons (see above). |
 | Provider | Ollama (local), Anthropic Claude, Google Gemini, xAI Grok or your own server. The choice fills in suggestions for URL and model. |
 | Server URL | Address of the interface without `/chat/completions`. |
 | Model | Model name as the provider spells it. |
 | API Key | Bearer token of the provider, shown as `*`. **Ctrl+V pastes it from the clipboard.** Leave empty for a local Ollama. |
-| Ask Every | Time between two questions (20 to 120 seconds). |
+| New Plan | Time between two plans (2 to 15 minutes, default 5). There is always a new one when a pause between two waves begins. |
 | Connection | **Test connection** asks the model a short test question with the values on the page, even if they are not applied yet. |
 
 **Apply** saves and uses the changes, **Cancel** discards them. A status line below the
@@ -92,8 +100,8 @@ thousand tokens each, depending on the number of nations.
 4. `llm_adviser.log` in the game folder shows every decision with its reason:
 
    ```
-   21:40:12 nation 2: military 3, stance 0, target 1, armysize 2 -- rich, weakest enemy is 1
-   21:40:12 Model answered in 6.4 s with orders for 3 computer player(s), 1830 tokens.
+   21:40:12 nation 2: main attack against the mine of nation 0 in the east (197,94; defence 300, own army 4000), focus siege -- mine is weakly defended
+   21:40:12 Model answered in 6.4 s with plans for 2 computer player(s), 1830 tokens.
    ```
 
 ### Display in the game
@@ -107,7 +115,7 @@ LLM: 12 answers | 31 changes | 18.4k tokens
 | Part | Meaning |
 |---|---|
 | answers | Usable answers of the model in this game |
-| changes | Settings the model has actually changed |
+| changes | How often something in the plans has changed |
 | tokens | Usage reported by the server (question + answer) in this game, `n/a` if it reports none |
 | `asking...` | A question is under way |
 | `error` | The last question failed; the reason is in `llm_adviser.log` |
@@ -135,96 +143,71 @@ The counters start at zero with every new or loaded game.
 
 ### Switching it off
 
-Set `Adviser` to `Off`, then **Apply**. The last values stay in effect until the end of the
-game.
+Set `Adviser` to `Off`, then **Apply**. An existing plan expires after about 25 minutes.
 
 ## Part 2: What the adviser does
 
-### Who does what
+### The campaign plan
 
-| Part | Task |
-|---|---|
-| Nation script (`AI\*.dll`) | Builds town and army from a fixed list. Unchanged. |
-| Engine (`dmcr.exe`) | Leads units and armies, builds in parallel, trades. |
-| AI director | Four settings per computer player that influence script and engine. |
-| AI adviser (in `dmcr.exe`) | Asks the model in the background, checks the answer, passes the values on. |
-| Language model | Chooses the four values. Nothing else. |
+Every few minutes, and when a pause between two waves begins, the model decides for each computer player:
 
-The model controls **no units**, builds nothing and sees no picture. It gets numbers and
-returns numbers.
+| Part of the plan | Choice | Effect in the game |
+|---|---|---|
+| Target | one of up to 6 places the general considers reachable | The general clearly prefers this place, also when choosing a beach. |
+| Role | main attack or diversion | A diversion attacks earlier with fewer troops and breaks off sooner. The main attack waits up to two minutes for it. Allies only. |
+| Focus | balanced, infantry, cavalry, siege, fleet | More of this is trained or built. |
+| Alliance | a possible partner | Computer players ally at once; a human gets an offer at half price for 5 minutes. |
 
-### How it runs
+The model controls **no units**.
 
-1. Every 3 seconds the game loop hands a summary of the situation to a background thread.
-2. At the chosen interval the thread sends **one** question for all computer players
-   together, using WinHTTP, the HTTP library of Windows.
-3. It checks the answer and keeps the decisions ready.
-4. The game loop turns every changed value into a game command. This passes through the same
-   buffer as a player's mouse clicks, so it is recorded and sent to everybody in a network
-   game.
+### What it is told
 
-The game never waits for the model.
+- For every nation: allies, strength of the army, infantry, cavalry, guns, fleet, peasants, towers,
+  barracks, gold, iron, food
+- For every advised computer player: its possible targets with kind, compass direction, worth, defence,
+  towers, distance and way (land or sea), ferries and forward base
+- **Its last four operations and how they ended**, so that it can learn from failures
+- Whether attacks are possible or a pause is running, and for how long
 
-### What the model learns about the game
-
-For each nation with units on the map: number, human or computer, team, stocks of the six
-resources, numbers of peasants, infantry, cavalry, artillery, ships and buildings, enemies and
-enemy ships near the town, buildings lost recently, and the current settings. In addition the
-remaining peace time and the game tick.
-
-The model therefore sees the numbers of its opponents. So does the built-in AI: there is no
-fog of war for computer players. Only these numbers are sent, no names, no chat messages and
-no data from your computer.
-
-### The four settings
-
-- **`military` (0–4):** how strongly army units, barracks, stables and research are pushed.
-  1 = as scripted. 0 = automatic: the smallest of the six stocks decides (from 15,000 → 2,
-  from 40,000 → 3, from 100,000 → 4). Mercenaries are left out, because their pay can empty
-  the treasury and cause a mutiny.
-- **`stance` (0–2):** 0 = as scripted, 1 = defend, 2 = attack. While the town is under attack
-  it is always defended, whatever is set. "Defend" only keeps the army at home while at least
-  8 enemy soldiers are near the town.
-- **`target` (0–7):** 0 = nearest enemy, otherwise prefer the nation with the number value − 1.
-  Allies and defeated nations are ignored.
-- **`armysize` (1–4):** multiplies the minimum size of an army before it marches.
-
-They only apply on random maps. For computer players on "Easy" only what the model sets
-explicitly has an effect. The [general](GENERAL.md) treats them as wishes: he does not start a
-hopeless attack because the model wants one.
-
-### What the model is told
-
-The game sends fixed instructions (`LlmCore_SystemPrompt()` in
-`src/Main executable/LlmCore.cpp`) and the situation as JSON. The instructions explain the
-settings and give rules of thumb. They ask all computer players to act as **one side against
-the humans** and to attack the same human at the same time. This does not change the alliances
-in the game: if the computer players are not allied, their troops still fight each other when
-they meet.
-
-Expected answer:
-
-```json
-{"orders": [
-  {"nation": 2, "military": 3, "stance": 0, "target": 0, "armysize": 2,
-   "reason": "rich, enemy 0 is the weakest"}
-]}
-```
+The model therefore sees the numbers of its opponents, as the built-in AI does. Only these numbers are sent,
+no names, no chat messages and no data from your computer.
 
 ### Safeguards
 
-- Thinking sections (`<think>…</think>`) and code fences are removed, only the JSON counts.
-- Every value is limited to its range; unreadable ones become the default.
-- Orders for human players, unknown nations or duplicates are dropped. An ally as a target is
-  refused.
+- It can only choose places the game offers. Everything else is dropped.
+- **The general refuses hopeless plans:** he attacks a planned place only with enough superiority, too.
+- After two defeats at the same place the plan no longer counts, otherwise after about 25 minutes.
+- Alliances follow the same balance rule as in the alliance window.
+- If the model does not answer or answers nonsense, the general chooses himself. The game never waits.
 - If the server rejects the request for pure JSON, the game asks again without it.
-- If there is no usable answer, the last values stay in effect.
-- Answers that belong to an earlier game are dropped.
-- The adviser is off while a recording is played.
+- Answers from an earlier game, or while a recording is played, do not count.
+
+### How it runs
+
+1. Every 3 seconds the game loop hands the situation to a background thread.
+2. The thread asks **one** question for all computer players together (WinHTTP).
+3. It checks the answer and keeps the plans ready.
+4. The game loop turns them into game commands. These pass through the same buffer as mouse clicks, so
+   they are recorded and sent to everybody in a network game.
+
+The instructions are in `LlmCore_SystemPrompt()` (`src/Main executable/LlmCore.cpp`), the easiest place to
+change the behaviour. An answer looks like this:
+
+```json
+{"plans": [
+  {"nation": 2, "target": 1, "role": "main", "focus": "siege", "ally": null,
+   "reason": "town has 6 towers, our army of 8000 is twice its defence"}
+]}
+```
+
+### Recording the plans
+
+`llm_plans.jsonl` in the game folder contains the whole situation and the plan of the model, one per line; how
+earlier operations ended is part of the next situation. A model could be trained on this game with it later. The
+file stays on your computer and can be deleted at any time.
 
 ### Multiplayer and saved games
 
 - In multiplayer only **one** player should switch the adviser on, preferably the host. The
-  settings apply to everybody. This is untested.
-- The settings are not stored in saved games. After loading they are 0 until the model sets
-  them again.
+  plans apply to everybody. This is untested.
+- Plans are not stored in saved games. After loading the model makes new ones.

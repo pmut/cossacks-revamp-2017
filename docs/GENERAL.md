@@ -198,10 +198,10 @@ Auf „Leicht“ entfällt der Ausbau der Ausbildung.
 
 ## Mit LLM
 
-Ist der KI-Berater eingeschaltet, sind seine vier Werte Wünsche: bevorzugter
-Gegner, zu Hause bleiben, früher angreifen, größere Armeen. Zu einem
-aussichtslosen Angriff kann das Modell den General nicht zwingen. „Zu Hause
-bleiben“ gilt nur, solange feindliche Soldaten bei der Stadt stehen.
+Ist der KI-Berater eingeschaltet, entwirft das Modell alle paar Minuten einen Feldzugsplan: nächstes Ziel,
+Hauptangriff oder Ablenkung, Schwerpunkt der Ausbildung, möglicher Bündnispartner (ab 1.42-ai21). Der
+General bevorzugt das geplante Ziel, greift aber weiter nur mit genug Übermacht an. Nach zwei Niederlagen
+dort verwirft er den Plan. Einzelheiten: [LLM-ANBINDUNG.md](LLM-ANBINDUNG.md).
 
 ## Protokoll
 
@@ -217,7 +217,8 @@ In Klammern steht die Stärke, danach der Ort in Kartenfeldern zu 256 Pixeln.
 Alle 1500 Takte folgt eine Übersicht mit Truppen, Mix und Wirtschaft (Bauern
 ohne Arbeit, Baustellen, untätige Kasernen, Vorräte) und Flotte (`navy:`,
 Schiffe, Forschung, Türme), Artillerie (`guns:`, vorhanden und gewünscht) und zum Stützpunkt (`base:`), in Not auch zur Stadt (`town:`), dazu
-Beginn und Ende der Wellen (`waves:`). Die Datei darf
+Beginn und Ende der Wellen (`waves:`), der Plan des Beraters (`plan:`) und der Vergleich mit und ohne ihn
+(`compare:`). Die Datei darf
 jederzeit gelöscht werden.
 
 ## Alte und neue Logik vergleichen

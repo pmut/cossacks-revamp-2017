@@ -127,7 +127,8 @@ Taste **`L`** oder „Alliances (L)“ im Menü oben in der Bildmitte.
 - **Computer verbünden sich auch gegen dich:** wenn du 3 Minuten lang deutlich
   stärker bist als zwei von ihnen, die miteinander verfeindet sind.
 
-Verbündete greifen sich nicht an und gewinnen gemeinsam.
+Verbündete greifen sich nicht an und gewinnen gemeinsam. Mit dem KI-Berater kann dir
+ein Computerspieler auch selbst ein Bündnis anbieten, 5 Minuten lang zum halben Preis.
 
 ## 5. Tipps
 
@@ -155,16 +156,19 @@ Alle Minuten werden in Spieltakten gezählt. Bei anderer Spielgeschwindigkeit
 dauern sie länger oder kürzer.
 
 **Sprachmodell (freiwillig):** Unter **Options → AI Adviser (LLM)…** kann ein
-Modell die Computerspieler beraten, etwa welchen Gegner sie bevorzugen. Es steuert
-keine Einheiten. Ohne Modell spielt der Computer mit denselben Fähigkeiten.
-Einrichtung: [LLM-ANBINDUNG.md](LLM-ANBINDUNG.md).
+Modell Feldzugspläne für die Computerspieler entwerfen: wo als Nächstes
+angegriffen wird, wer ablenkt, was ausgebildet wird, wem ein Bündnis angeboten
+wird. Es steuert keine Einheiten. Ohne Modell spielt der Computer mit denselben
+Fähigkeiten. Mit **Compare** bekommt nur jeder zweite Computerspieler Pläne, zum
+Vergleichen. Einrichtung: [LLM-ANBINDUNG.md](LLM-ANBINDUNG.md).
 
 ## 7. Protokolle
 
 - `ai_general.log`: was die Computerspieler entscheiden und warum
-- `llm_adviser.log`: Gespräche mit dem Sprachmodell
+- `llm_adviser.log`: Pläne des Sprachmodells mit Begründung
+- `llm_plans.jsonl`: Lage und Plan im Rohformat
 
-Beide liegen im Spielordner und dürfen jederzeit gelöscht werden. Fällt dir etwas
+Sie liegen im Spielordner und dürfen jederzeit gelöscht werden. Fällt dir etwas
 Seltsames auf, hilft `ai_general.log` bei der Suche nach dem Grund. Die Datei
 `llm_adviser.cfg` enthält einen eventuell eingegebenen API-Key: nicht weitergeben.
 

@@ -98,11 +98,14 @@ program and no Python is needed.
 A line below the resource bar shows that it is working. For Ollama on another computer, online
 providers and all messages see the **[full guide](docs/en/LLM-ADVISER.md)**.
 
-**What to expect:** The model only sets four values about once a minute: how much to spend on the
-army, attack or defend, preferred enemy, size of the armies. The general treats them as wishes.
-In our own games with `qwen3:14b` it made **little difference**: its advice was nearly always the
-same. The computer owes its new strength to the general, which works **without any model**. The
-adviser is an extra for people who like to experiment, and a base for more.
+**What it does (since 1.42-ai21):** Every few minutes the model makes a **campaign plan** for each computer
+player: which place to attack next, who creates a diversion, what to train more of, and whom to offer an alliance.
+It knows the situation and how the last attacks ended. The general refuses hopeless plans.
+
+**Whether it helps is an open question.** Earlier the model could only set four dials, which made little difference
+in our games. You can find out yourself whether the plans do better: with **Compare** only every second computer
+player gets plans, and `ai_general.log` compares them. The computer owes its strength to the general, which works
+**without any model**.
 
 ## Documentation
 

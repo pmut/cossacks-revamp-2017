@@ -89,6 +89,14 @@ void AIG_ResetFerries( byte NI );
 //Shall the loaded ferries put to sea now? Loaded, All: ferries at the own
 //coast; Men: on board; Waited: ticks since this one is full
 bool AIG_WaveSails( City* CT, int Loaded, int All, int Men, int Waited );
+//--- For the LLM adviser ---
+struct LlmNation;
+//Places this computer player could attack, and how the last attacks ended.
+//Does not change anything in the game.
+void AIG_PlanOptions( byte NI, LlmNation* Out );
+//0 attacks are possible, 1 a wave is running, 2 pause (minutes left)
+int AIG_Phase( int* Minutes );
+
 //Pause between two waves against the human players. The home water of the
 //fleet while it lasts, otherwise -1.
 int AIG_FleetHome( City* CT );

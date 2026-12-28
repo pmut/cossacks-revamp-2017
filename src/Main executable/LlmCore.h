@@ -14,7 +14,33 @@
 #pragma pack(push, 8)
 
 #define LLM_MAX_NATIONS 8
-#define LLM_NDIRECTIVES 4 //same order as AID_* in AiDirector.h
+#define LLM_NDIRECTIVES 8 //same order as AID_* in AiDirector.h
+#define LLM_MAX_OPTIONS 6 //targets offered to one computer player
+#define LLM_MAX_OPS 4     //latest operations of one computer player
+
+//A place the general could attack. The model may only choose among these.
+struct LlmOption
+{
+	int X, Y;         //cells of 256 pixels
+	int Owner;        //nation
+	int Kind;         //0 town, 1 mine, 2 port, 3 barracks and the like, 4 other buildings
+	int Value;        //what there is to take
+	int Defence;      //strength of soldiers and towers there
+	int Towers;       //number of towers
+	int Distance;     //cells from the own town
+	int Sea;          //1 = only by ferry
+	int Beaten;       //strength that beat us there before (fades with time)
+};
+
+//How an operation of a computer player ended
+struct LlmOp
+{
+	int MinutesAgo;
+	int X, Y;
+	int Owner;        //whose place it was, -1 = unknown
+	int Sent, Left;   //own strength at the beginning and at the end
+	int Result;       //AigResult in GeneralCore.h
+};
 
 //What the model learns about one nation
 struct LlmNation
@@ -34,12 +60,25 @@ struct LlmNation
 	int BuildingsLost;  //buildings lost recently (mines shot by ships, raids, ...)
 	bool UnderAttack;   //the game itself treats the town as under attack
 	int Directive[LLM_NDIRECTIVES];
+	int Advised;        //the model makes a plan for this nation
+	int Power;          //strength of all soldiers
+	int Fleet;          //strength of the warships
+	int Ferries;
+	int BaseReady;      //0 no forward base, 1 being set up, 2 ready
+	int AllyMask;       //nations that would accept an alliance
+	int NOptions;
+	LlmOption Options[LLM_MAX_OPTIONS];
+	int NOps;
+	LlmOp Ops[LLM_MAX_OPS];
 };
 
 struct LlmState
 {
 	int PeaceTimeLeft;
 	int Tick;
+	int Phase;          //0 attacks are possible, 1 a wave is running, 2 pause between two waves
+	int PauseMinutes;   //until the next wave
+	int MapSize;        //cells per side
 	int N;
 	LlmNation Nations[LLM_MAX_NATIONS];
 };
@@ -48,14 +87,22 @@ struct LlmState
 struct LlmDecision
 {
 	int Nation;
-	int Value[LLM_NDIRECTIVES]; //military 0-4, stance 0-2, target 0 or nation+1, armysize 1-4
+	int Value[LLM_NDIRECTIVES]; //same order as AID_* in AiDirector.h
 };
 
 #pragma pack(pop)
 
-static_assert( sizeof( LlmNation ) == 108, "LlmNation layout differs between source files" );
-static_assert( sizeof( LlmState ) == 12 + 108 * LLM_MAX_NATIONS, "LlmState layout differs between source files" );
-static_assert( sizeof( LlmDecision ) == 20, "LlmDecision layout differs between source files" );
+static_assert( sizeof( LlmOption ) == 40 && sizeof( LlmOp ) == 28, "LlmOption layout differs between source files" );
+static_assert( sizeof( LlmNation ) == 124 + 32 + 40 * LLM_MAX_OPTIONS + 28 * LLM_MAX_OPS, "LlmNation layout differs between source files" );
+static_assert( sizeof( LlmState ) == 24 + sizeof( LlmNation ) * LLM_MAX_NATIONS, "LlmState layout differs between source files" );
+static_assert( sizeof( LlmDecision ) == 36, "LlmDecision layout differs between source files" );
+
+//Position in the directives and in LlmDecision::Value: the campaign plan
+#define LLM_TARGET 2 //0 or nation+1
+#define LLM_PLACE  4 //1 + x + y * 1024, 0 = no plan
+#define LLM_ROLE   5 //0 main attack, 1 diversion
+#define LLM_FOCUS  6 //0 balanced, 1 infantry, 2 cavalry, 3 siege, 4 fleet
+#define LLM_ALLY   7 //0 or nation+1: offer an alliance
 
 const char* LlmCore_SystemPrompt();
 

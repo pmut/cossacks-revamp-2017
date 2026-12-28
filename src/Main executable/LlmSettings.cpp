@@ -10,7 +10,9 @@
 //  base_url=http://localhost:11434/v1
 //  model=qwen3:14b
 //  api_key=
-//  interval_seconds=45
+//  plan_seconds=300
+//
+//enabled: 0 off, 1 on, 2 and 3 comparison (every second computer player).
 //
 //A background thread asks the model. Windows' own HTTP library (WinHTTP) is
 //used, so no other program is needed. The thread never touches the game:
@@ -19,11 +21,14 @@
 //      LlmAdvisor_PostState()     copies the state of the computer players
 //      LlmAdvisor_TakeDecisions() takes the model's latest answer, which the
 //                                 game turns into recorded game commands
-//  background thread, every "interval" seconds:
+//  background thread, every "interval" seconds and when a pause between two
+//  waves begins:
 //      question from the latest state -> POST <base_url>/chat/completions
 //      -> check the answer (LlmCore.cpp) -> decisions for the main thread
 //
-//Every exchange is written to llm_adviser.log in the game folder.
+//Every exchange is written to llm_adviser.log in the game folder, and to
+//llm_plans.jsonl with the whole situation: material to train or test a model
+//on this game later.
 
 #include <windows.h>
 #include <winhttp.h>
@@ -46,6 +51,7 @@
 
 static const char* kCfgFile = "llm_adviser.cfg";
 static const char* kLogFile = "llm_adviser.log";
+static const char* kPlanFile = "llm_plans.jsonl";
 
 const char* LLM_ProviderName[LLM_NPROVIDERS] = {
 	"Ollama (local)",
@@ -72,7 +78,7 @@ static const char* kPresetModel[LLM_NPROVIDERS] = {
 	""
 };
 
-const int LLM_IntervalSeconds[LLM_NINTERVALS] = { 20, 30, 45, 60, 90, 120 };
+const int LLM_IntervalSeconds[LLM_NINTERVALS] = { 120, 180, 300, 480, 600, 900 };
 
 static const int kTimeoutMs = 180000;   //answer of the model (thinking models are slow)
 static const int kMaxTokens = 4000; //upper limit only; thinking models need room
@@ -164,7 +170,7 @@ static void LoadSettings( LlmSettings* S )
 {
 	memset( S, 0, sizeof( *S ) );
 	LlmSettings_ApplyPreset( S, 0 );
-	S->Interval = 2; //45 s
+	S->Interval = 2; //5 minutes
 
 	FILE* F = fopen( kCfgFile, "r" );
 	if (!F)
@@ -186,7 +192,8 @@ static void LoadSettings( LlmSettings* S )
 		Trim( Val );
 		if (!strcmp( Key, "enabled" ))
 		{
-			S->Enabled = atoi( Val ) != 0;
+			S->Enabled = atoi( Val );
+			S->Enabled = S->Enabled < 0 || S->Enabled > 3 ? 1 : S->Enabled;
 		}
 		else if (!strcmp( Key, "provider" ))
 		{
@@ -208,7 +215,7 @@ static void LoadSettings( LlmSettings* S )
 		{
 			CopyLimited( S->ApiKey, Val, sizeof( S->ApiKey ) );
 		}
-		else if (!strcmp( Key, "interval_seconds" ))
+		else if (!strcmp( Key, "plan_seconds" ))
 		{
 			S->Interval = IntervalIndex( atoi( Val ) );
 		}
@@ -225,12 +232,12 @@ static void SaveSettings( const LlmSettings* S )
 	}
 	fprintf( F, "# Written by the game (Options -> AI Adviser).\n" );
 	fprintf( F, "# Contains your API key: do not share this file.\n" );
-	fprintf( F, "enabled=%d\n", S->Enabled ? 1 : 0 );
+	fprintf( F, "enabled=%d\n", S->Enabled );
 	fprintf( F, "provider=%d\n", S->Provider );
 	fprintf( F, "base_url=%s\n", S->BaseUrl );
 	fprintf( F, "model=%s\n", S->Model );
 	fprintf( F, "api_key=%s\n", S->ApiKey );
-	fprintf( F, "interval_seconds=%d\n", LLM_IntervalSeconds[S->Interval] );
+	fprintf( F, "plan_seconds=%d\n", LLM_IntervalSeconds[S->Interval] );
 	fclose( F );
 }
 
@@ -261,6 +268,27 @@ static void Log( const std::string& Text )
 		}
 		Pos = Nl + 1;
 	}
+	fclose( F );
+}
+
+//One line of JSON per plan: situation, answer, and in the situation how the
+//earlier plans ended
+static void SavePlan( const std::string& Model, unsigned int Game, int Tick, const std::string& Question, const std::string& Answer )
+{
+	size_t a = Answer.find( '{' );
+	size_t b = Answer.rfind( '}' );
+	FILE* F = a == std::string::npos || b == std::string::npos ? NULL : fopen( kPlanFile, "a" );
+	if (!F)
+	{
+		return;
+	}
+	std::string A = Answer.substr( a, b - a + 1 );
+	for (size_t i = 0; i < A.size(); i++)
+	{
+		A[i] = A[i] == '\n' || A[i] == '\r' ? ' ' : A[i];
+	}
+	fprintf( F, "{\"model\":\"%s\",\"time\":%u,\"game\":%u,\"tick\":%d,\"situation\":%s,\"answer\":%s}\n",
+		LlmCore_Printable( Model, 100 ).c_str(), (unsigned int) time( NULL ), Game, Tick, Question.c_str(), A.c_str() );
 	fclose( F );
 }
 
@@ -632,6 +660,8 @@ static DWORD WINAPI ThreadMain( LPVOID )
 	DWORD LastAsk = 0;
 	bool Asked = false;
 	unsigned int LastSession = 0;
+	int LastPhase = 0;
+	DWORD PauseSeen = 0;                 //begin of a pause that has no plan yet
 
 	while (!StopThread)
 	{
@@ -694,6 +724,7 @@ static DWORD WINAPI ThreadMain( LPVOID )
 					sprintf( b, " (%s)", N.Difficulty >= 0 && N.Difficulty < 4 ? Level[N.Difficulty] : "?" );
 					D += b;
 				}
+				D += N.Computer ? ( N.Advised ? " with adviser" : " without adviser" ) : "";
 				D += i + 1 < St.N ? "," : "";
 			}
 			D += Mission ? "; mission: not advised" : "; random map";
@@ -717,13 +748,23 @@ static DWORD WINAPI ThreadMain( LPVOID )
 			int NAdvise = 0;
 			std::string Question = LlmCore_BuildQuestion( St, &NAdvise );
 			DWORD Interval = LLM_IntervalSeconds[S.Interval] * 1000;
+			//A new pause: the results of the last wave are in soon, and the
+			//plan for the next one should not wait
+			if (Sess == LastSession && St.Phase == 2 && LastPhase != 2)
+			{
+				PauseSeen = GetTickCount();
+				PauseSeen = PauseSeen ? PauseSeen : 1;
+			}
+			LastPhase = St.Phase;
+			const bool ForWave = PauseSeen && GetTickCount() - PauseSeen > 20000;
 			if (!NAdvise)
 			{
 				SetStatus( "No computer players to advise (only human players).", true );
 			}
-			else if (!Asked || Sess != LastSession || GetTickCount() - LastAsk >= Interval)
+			else if (!Asked || Sess != LastSession || GetTickCount() - LastAsk >= Interval || ForWave)
 			{
 				Asked = true;
+				PauseSeen = 0;
 				LastSession = Sess;
 				LastAsk = GetTickCount();
 				SetStatus( "Asking the model...", false );
@@ -790,8 +831,9 @@ static DWORD WINAPI ThreadMain( LPVOID )
 						DecisionSession = Sess;
 						LeaveCriticalSection( &Lock );
 						Log( Reasons );
+						SavePlan( S.Model, Sess, St.Tick, Question, Content );
 						char b[160];
-						sprintf( b, "Model answered in %.1f s with orders for %d computer player(s)%s.", Seconds, N, TokenText );
+						sprintf( b, "Model answered in %.1f s with plans for %d computer player(s)%s.", Seconds, N, TokenText );
 						SetStatus( b, true );
 					}
 				}
@@ -816,7 +858,7 @@ void LlmSettings_Startup()
 	LockReady = true;
 	Shared = LLMSET;
 	StatusLine.clear();
-	Log( std::string( "game started; adviser " ) + ( LLMSET.Enabled ? "on" : "off" )
+	Log( std::string( "game started; adviser " ) + ( LLMSET.Enabled > 1 ? "in comparison" : ( LLMSET.Enabled ? "on" : "off" ) )
 		+ ", server " + LLMSET.BaseUrl + ", model " + LLMSET.Model
 		+ ", API key " + ( LLMSET.ApiKey[0] ? "set" : "empty" ) );
 	WakeEvent = CreateEvent( NULL, FALSE, FALSE, NULL );
@@ -852,7 +894,7 @@ void LlmSettings_Apply( const LlmSettings* S )
 	Trim( LLMSET.Model );
 	Trim( LLMSET.ApiKey );
 	SaveSettings( &LLMSET );
-	Log( std::string( "settings applied; adviser " ) + ( LLMSET.Enabled ? "on" : "off" )
+	Log( std::string( "settings applied; adviser " ) + ( LLMSET.Enabled > 1 ? "in comparison" : ( LLMSET.Enabled ? "on" : "off" ) )
 		+ ", server " + LLMSET.BaseUrl + ", model " + LLMSET.Model
 		+ ", API key " + ( LLMSET.ApiKey[0] ? "set" : "empty" ) );
 	if (LockReady)

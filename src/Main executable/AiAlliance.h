@@ -35,6 +35,11 @@ bool AIA_Possible();
 
 //Executes game command 98. Kind 0: offer, 1: give notice
 void DoCmdAlliance( byte NI, byte Kind, byte With, byte Res );
+//A computer player proposes an alliance (LLM adviser). Computers accept or
+//refuse at once, a human player gets an offer at half price for some minutes.
+void AIA_Propose( byte NI, byte With );
+//Who would it make sense to propose one to? Bit mask, for the adviser.
+int AIA_PossibleAllies( byte NI );
 //Every AI cycle of a computer player. Auto: they may unite on their own.
 void AIA_Step( byte NI );
 

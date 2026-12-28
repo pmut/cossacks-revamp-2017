@@ -6263,7 +6263,7 @@ static void ProcessAiAdviserOptions()
 	MMenu.addTextButton( nullptr, 104, 317, "Server URL", &WhiteFont, &WhiteFont, &WhiteFont, 0 );
 	MMenu.addTextButton( nullptr, 104, 343, "Model", &WhiteFont, &WhiteFont, &WhiteFont, 0 );
 	MMenu.addTextButton( nullptr, 104, 421, "API Key", &WhiteFont, &WhiteFont, &WhiteFont, 0 );
-	MMenu.addTextButton( nullptr, 104, 447, "Ask Every", &WhiteFont, &WhiteFont, &WhiteFont, 0 );
+	MMenu.addTextButton( nullptr, 104, 447, "New Plan", &WhiteFont, &WhiteFont, &WhiteFont, 0 );
 	MMenu.addTextButton( nullptr, 104, 499, "Connection", &WhiteFont, &WhiteFont, &WhiteFont, 0 );
 
 	//Status line in the empty row; the text button gets a long buffer that is
@@ -6299,7 +6299,7 @@ static void ProcessAiAdviserOptions()
 	for (int i = 0; i < LLM_NINTERVALS; i++)
 	{
 		char cc[32];
-		sprintf( cc, "%d seconds", LLM_IntervalSeconds[i] );
+		sprintf( cc, "%d minutes", LLM_IntervalSeconds[i] / 60 );
 		CInterval->AddLine( cc );
 	}
 	CInterval->CurLine = S.Interval;
@@ -6313,8 +6313,10 @@ static void ProcessAiAdviserOptions()
 
 	ComboBox* COn = MMenu.addGP_ComboBox( nullptr, 240, 211, BTNS.GPID, 0, 9, 0, &WhiteFont, &YellowFont, nullptr );
 	COn->AddLine( "Off" );
-	COn->AddLine( "On: the model advises the computer players" );
-	COn->CurLine = S.Enabled ? 1 : 0;
+	COn->AddLine( "On: plans for all computer players" );
+	COn->AddLine( "Compare: only the 1st, 3rd ..." );
+	COn->AddLine( "Compare: only the 2nd, 4th ..." );
+	COn->CurLine = S.Enabled >= 0 && S.Enabled < 4 ? S.Enabled : 1;
 
 	int PrevProvider = CProvider->CurLine;
 	DWORD LastStatus = 0;

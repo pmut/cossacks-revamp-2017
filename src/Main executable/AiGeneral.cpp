@@ -49,6 +49,7 @@
 #include "AiEconomy.h"
 #include "AiOutpost.h"
 #include "AiRefuge.h"
+#include "LlmCore.h"
 
 extern City CITY[8];
 extern int tmtmt;
@@ -373,6 +374,7 @@ void AIG_Defeat( byte NI, int x, int y, int Power )
 	if (NI < 8 && Power > 0)
 	{
 		AIG_RememberPlace( &Brain[NI], x, y, Power, tmtmt );
+		AIG_AddOp( &Brain[NI], x, y, 0, 0, AIG_BASELOST, tmtmt );
 	}
 }
 
@@ -1006,6 +1008,9 @@ static void UpdateEmbark( City* CT, const AigArmy* Arm, int NA )
 
 static int FirstFerry( City* CT );
 static bool PlanLanding( City* CT, OneObject* Ferry, int Power );
+static void FillPlan( int NI, AigInput* In );
+static bool WaitForDiversion( int NI );
+static void Compare( City* CT );
 
 //How much of the fleet is at the landing place?
 static void UpdateEscort( City* CT )
@@ -1138,6 +1143,7 @@ void AIG_City( City* CT )
 	In.Stance = AID_Stance( byte( NI ) );
 	In.TargetNation = AID_PreferredEnemy( byte( NI ) );
 	In.SizeFactor = AID_ArmySizeFactor( byte( NI ) );
+	FillPlan( NI, &In );
 	In.Spots = Spots[NI];
 	In.NSpots = NSpots[NI];
 	In.Armies = Arm;
@@ -1147,7 +1153,8 @@ void AIG_City( City* CT )
 	In.NOwn = CollectOwn( byte( NI ), OX, OY, false );
 	//While there is a forward base, the attacks start there; the army at home
 	//only guards the town and sends reinforcements
-	In.Hold = HasBase && !SeaBase;
+	const bool Wait = WaitForDiversion( NI );
+	In.Hold = ( HasBase && !SeaBase ) || Wait;
 	In.MayBase = AIO_MayPlan( byte( NI ) ) && OverseasSince[NI] < 0 && CT->UnitAmount[CT->Nat->UID_PEASANT] >= 60;
 	In.WallX = -1;
 	bool Reachable = false;
@@ -1259,7 +1266,7 @@ void AIG_City( City* CT )
 		In.WallX = -1;
 		In.Stance = In.Stance == 1 ? 0 : In.Stance;
 		//First build, then attack; but not forever if the peasants are gone
-		In.Hold = !AIO_Held( byte( NI ) ) || ( !AIO_Ready( byte( NI ) ) && AIO_Age( byte( NI ) ) < 7000 );
+		In.Hold = Wait || !AIO_Held( byte( NI ) ) || ( !AIO_Ready( byte( NI ) ) && AIO_Age( byte( NI ) ) < 7000 );
 		AIG_Think( B, In, FrontOrd );
 		In.Front = 0;
 		In.Hold = 0;
@@ -1293,6 +1300,7 @@ void AIG_City( City* CT )
 	{
 		LastReport[NI] = tmtmt;
 		Report( CT, Arm, NA );
+		Compare( CT );
 		char t[400];
 		AIE_Report( CT, t );
 		LogLine( NI, t );
@@ -1539,6 +1547,7 @@ static void CoastInput( City* CT, AigInput* In )
 	In->Tick = tmtmt;
 	In->Difficulty = CT->Difficulty;
 	In->TargetNation = AID_PreferredEnemy( byte( CT->NI ) );
+	FillPlan( CT->NI, In );
 	In->Spots = Spots[CT->NI];
 	In->NSpots = NSpots[CT->NI];
 	In->Distance = &AIG_CellsBetween;
@@ -1891,6 +1900,218 @@ void AIG_RaidStarted( City* CT )
 
 //-------------------------------------------------------------------------//
 
+//Which kind of place is this, and how many towers guard it?
+static int KindOfPlace( int NI, int x, int y, int* Towers )
+{
+	int Rank = 0;
+	*Towers = 0;
+	for (int MID = 0; MID < MAXOBJECT; MID++)
+	{
+		OneObject* OB = Group[MID];
+		if (!OB || OB->Sdoxlo || !OB->NewBuilding || OB->NNUM > 6 || ( OB->NMask & NATIONS[NI].NMask )
+			|| AIG_Dist( ( OB->RealX >> 12 ) - x, ( OB->RealY >> 12 ) - y ) > 6)
+		{
+			continue;
+		}
+		const byte Use = OB->newMons->Usage;
+		*Towers += Use == TowerID;
+		const int R = Use == CenterID ? 4 : ( Use == PortID ? 3 : ( Use == MineID ? 2
+			: ( AID_IsArmyProducer( OB->Nat, OB->NIndex ) ? 1 : 0 ) ) );
+		Rank = R > Rank ? R : Rank;
+	}
+	static const int Kind[5] = { 4, 3, 1, 2, 0 };
+	return Kind[Rank];
+}
+
+//Can troops land near this place?
+static bool ShoreNear( City* CT, int x, int y )
+{
+	for (int i = 0; i < NCost; i++)
+	{
+		const int cx = COSTPL[i].xc >> 4;
+		const int cy = COSTPL[i].yc >> 4;
+		if (COSTPL[i].Access && COSTPL[i].Island != CT->MyIsland && AIG_Dist( cx - x, cy - y ) <= 30
+			&& AIG_CellsBetween( cx, cy, x, y, 0 ) >= 0)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void AIG_PlanOptions( byte NI, LlmNation* Out )
+{
+	Out->NOptions = 0;
+	Out->NOps = 0;
+	if (NI > 6 || !AIG_Active( NI ))
+	{
+		return;
+	}
+	//The search takes a moment: not on every call. Only for this machine, the
+	//game itself does not depend on it.
+	static LlmOption Known[8][LLM_MAX_OPTIONS];
+	static int NKnown[8];
+	static int KnownTick[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+	City* CT = CITY + NI;
+	const int hx = CT->CenterX >> 1;
+	const int hy = CT->CenterY >> 1;
+	if (KnownTick[NI] < 0 || tmtmt < KnownTick[NI] || tmtmt - KnownTick[NI] > 1500)
+	{
+		KnownTick[NI] = tmtmt;
+		NKnown[NI] = 0;
+		static int Worth[AIG_MAXSPOTS], Guard[AIG_MAXSPOTS];
+		static bool Off[AIG_MAXSPOTS];
+		const int N = NSpots[NI];
+		for (int i = 0; i < N; i++)
+		{
+			const AigSpot& S = Spots[NI][i];
+			Off[i] = !S.Building || S.Value < 20;
+			Worth[i] = 0;
+			Guard[i] = 0;
+			for (int k = 0; k < N && !Off[i]; k++)
+			{
+				const int D = AIG_Dist( Spots[NI][k].X - S.X, Spots[NI][k].Y - S.Y );
+				Worth[i] += D <= 6 ? Spots[NI][k].Value : 0;
+				Guard[i] += D <= 7 ? Spots[NI][k].Power + Spots[NI][k].Towers : 0;
+			}
+		}
+		for (int Try = 0; Try < 40 && NKnown[NI] < LLM_MAX_OPTIONS; Try++)
+		{//In turn: the most valuable place, and the best one for its defence
+			int Best = -1;
+			int BestScore = 0;
+			for (int i = 0; i < N; i++)
+			{
+				const int Score = Off[i] ? 0 : ( NKnown[NI] & 1 ? Worth[i] * 100 / ( 3 + Guard[i] / 100 ) : Worth[i] );
+				if (Score > BestScore)
+				{
+					BestScore = Score;
+					Best = i;
+				}
+			}
+			if (Best < 0)
+			{
+				break;
+			}
+			const AigSpot& S = Spots[NI][Best];
+			const int Way = AIG_CellsBetween( hx, hy, S.X, S.Y, 0 );
+			const bool Possible = Way >= 0 || ShoreNear( CT, S.X, S.Y );
+			for (int i = 0; i < N; i++)
+			{//Every place once
+				Off[i] = Off[i] || AIG_Dist( Spots[NI][i].X - S.X, Spots[NI][i].Y - S.Y ) <= ( Possible ? 14 : 5 );
+			}
+			if (!Possible)
+			{
+				continue;
+			}
+			LlmOption* O = &Known[NI][NKnown[NI]++];
+			O->X = S.X;
+			O->Y = S.Y;
+			O->Owner = S.Nation;
+			O->Value = Worth[Best];
+			O->Defence = Guard[Best];
+			O->Sea = Way < 0 ? 1 : 0;
+			O->Distance = Way >= 0 ? Way : AIG_Dist( S.X - hx, S.Y - hy );
+			O->Kind = KindOfPlace( NI, S.X, S.Y, &O->Towers );
+			O->Beaten = AIG_MemoryAt( &Brain[NI], S.X, S.Y, tmtmt );
+		}
+	}
+	Out->NOptions = NKnown[NI];
+	memcpy( Out->Options, Known[NI], sizeof( Known[NI] ) );
+	const AigBrain* B = &Brain[NI];
+	for (int k = B->NOps - 1; k >= 0 && k >= B->NOps - AIG_MAXOPS && Out->NOps < LLM_MAX_OPS; k--)
+	{
+		const AigOp& P = B->Ops[k % AIG_MAXOPS];
+		LlmOp* O = &Out->Ops[Out->NOps++];
+		O->MinutesAgo = ( tmtmt - P.Tick ) / kMinute;
+		O->X = P.X;
+		O->Y = P.Y;
+		O->Sent = P.Sent;
+		O->Left = P.Left;
+		O->Result = P.Result;
+		O->Owner = -1;
+		int Near = 9;
+		for (int i = 0; i < NSpots[NI]; i++)
+		{
+			const int D = AIG_Dist( Spots[NI][i].X - P.X, Spots[NI][i].Y - P.Y );
+			if (Spots[NI][i].Building && D < Near)
+			{
+				Near = D;
+				O->Owner = Spots[NI][i].Nation;
+			}
+		}
+	}
+}
+
+int AIG_Phase( int* Minutes )
+{
+	*Minutes = ( AIG_TruceLeft( &Truce, tmtmt ) + kMinute - 1 ) / kMinute;
+	return Truce.State == AIG_PAUSE ? 2 : ( Truce.State == AIG_WAVE ? 1 : 0 );
+}
+
+//Wishes of the adviser that the general takes into account
+static void FillPlan( int NI, AigInput* In )
+{
+	bool Diversion = false;
+	In->PlanTick = AID_Plan( byte( NI ), &In->PlanX, &In->PlanY, &Diversion );
+	In->Diversion = In->PlanTick && Diversion;
+}
+
+//The main attack gives a friend's diversion some minutes to begin first
+static bool WaitForDiversion( int NI )
+{
+	int x, y;
+	bool Diversion;
+	if (Truce.State != AIG_CALM || !Truce.Length || tmtmt - Truce.Since > 2 * kMinute
+		|| !AID_Plan( byte( NI ), &x, &y, &Diversion ) || Diversion)
+	{
+		return false;
+	}
+	for (int i = 0; i < 7; i++)
+	{
+		if (i != NI && NATIONS[i].AI_Enabled && NtNUnits[i] && ( NATIONS[i].NMask & NATIONS[NI].NMask )
+			&& AID_Plan( byte( i ), &x, &y, &Diversion ) && Diversion && !AttackUnits[i])
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+//How is this computer player doing? To compare those with and without the
+//adviser. Only for the log.
+static void Compare( City* CT )
+{
+	const int NI = CT->NI;
+	const char* Advice = AID_AdviceText( byte( NI ) );
+	if (!Advice[0])
+	{
+		return;
+	}
+	Nation* NT = CT->Nat;
+	int Lost = 0;
+	for (int u = 0; u < NT->NMon; u++)
+	{
+		if (AIG_ClassOf( NT->Mon[u]->newMons ) >= 0)
+		{
+			Lost += NT->NKilled[u];
+		}
+	}
+	char t[240];
+	sprintf( t, "compare: %s; score %d, strength %d%% of the strongest enemy, soldiers lost in the whole game %d; since the start or loading: places taken %d, attacks beaten %d of %d",
+		Advice, int( CT->Account ), AIG_StrengthPercent( CT ), Lost, Brain[NI].Won, Brain[NI].Lost, Brain[NI].NOps );
+	LogLine( NI, t );
+	int x, y;
+	bool Diversion;
+	static const char* Focus[5] = { "balanced", "infantry", "cavalry", "siege", "fleet" };
+	if (AID_Plan( byte( NI ), &x, &y, &Diversion ))
+	{
+		const int F = AID_Focus( byte( NI ) );
+		sprintf( t, "plan: %s at %d,%d, focus %s, %d defeats there", Diversion ? "diversion" : "main attack", x, y,
+			Focus[F < 0 || F > 4 ? 0 : F], Brain[NI].PlanTick == AID_Plan( byte( NI ), &x, &y, &Diversion ) ? Brain[NI].PlanFails : 0 );
+		LogLine( NI, t );
+	}
+}
+
 static AigArmyState* StateOf( AI_Army* ARM )
 {
 	int NI = ARM->CT->NI;
@@ -2058,6 +2279,13 @@ static void UpdateMix( City* CT, Nation* NT )
 	for (int c = 0; c < AIG_NCLASSES; c++)
 	{
 		Mix[NI][c] = AIG_MixPercent( c, Own, EnemyClass[NI] );
+		//The adviser wants more of something
+		const bool Rider = c == AIG_LIGHTCAV || c == AIG_HEAVYCAV || c == AIG_DRAGOON;
+		const int Focus = c == AIG_ART ? 0 : AID_Focus( byte( NI ) );
+		if (Focus == 1 || Focus == 2)
+		{
+			Mix[NI][c] = Mix[NI][c] * ( Rider == ( Focus == 2 ) ? 150 : 75 ) / 100;
+		}
 	}
 	MixAlternative[NI] = false;
 	for (int u = 0; u < NT->NMon && !MixAlternative[NI]; u++)

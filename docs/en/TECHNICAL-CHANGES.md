@@ -99,10 +99,11 @@ and sent to all players.
 
 ### 5. LLM adviser (built in)
 
-A language model can set the four values about once a minute. It does not control units.
-The request runs in a background thread, so the game never waits for the network. If the
-model does not answer or answers nonsense, the computer players simply carry on. Every
-value is checked and limited. See [LLM-ADVISER.md](LLM-ADVISER.md).
+Since 1.42-ai21 the model no longer sets the four values but makes a campaign plan every few minutes. Four more
+directives carry it, also through game command 97: place (4), role (5), focus (6) and alliance proposal (7). The
+old values stay on "automatic". The request runs in a background thread, so the game never waits for the network.
+If the model does not answer or answers nonsense, the general plans alone. Every value is checked. See
+[LLM-ADVISER.md](LLM-ADVISER.md).
 
 ## Limits
 

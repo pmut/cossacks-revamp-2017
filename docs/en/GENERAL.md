@@ -178,9 +178,10 @@ The extended training does not apply on "Easy".
 
 ## With a language model
 
-If the AI adviser is on, its four values are wishes: preferred enemy, stay at home,
-attack earlier, larger armies. The model cannot force the general into a hopeless
-attack. "Stay at home" only counts while enemy soldiers are near the town.
+If the AI adviser is on, the model makes a campaign plan every few minutes: next target, main attack or
+diversion, what to train more of, a possible ally (since 1.42-ai21). The general prefers the planned target but
+still attacks only with enough superiority. After two defeats there he drops the plan. See
+[LLM-ADVISER.md](LLM-ADVISER.md).
 
 ## Log
 
@@ -195,7 +196,7 @@ The number in brackets is the strength, followed by the place in map cells of 25
 pixels. Every 1500 ticks there is an overview of troops, mix, economy, fleet (`navy:`),
 artillery (`guns:`, existing and wanted) and forward base (`base:`), in an emergency also
 of the town (`town:`). Beginnings and ends of waves are marked `waves:`, alliances
-`alliance:`. The file can be deleted at any time.
+`alliance:`, the plan of the adviser `plan:` and the comparison with and without it `compare:`. The file can be deleted at any time.
 
 ## Comparing old and new logic
 

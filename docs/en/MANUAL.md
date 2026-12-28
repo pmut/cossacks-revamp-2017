@@ -122,7 +122,8 @@ Key **`L`**, or "Alliances (L)" in the menu at the top centre of the screen.
 - **Computer players also unite against you**, when you have been much stronger for
   3 minutes than two of them who are enemies of each other.
 
-Allies do not attack each other and win together.
+Allies do not attack each other and win together. With the AI adviser a computer player may
+offer you an alliance itself, at half price for 5 minutes.
 
 ## 5. Tips
 
@@ -149,17 +150,20 @@ line. It only works in single player, from the next time you start or load a gam
 All minutes are counted in game ticks. At a different game speed they take longer or
 shorter.
 
-**Language model (optional):** Under **Options → AI Adviser (LLM)…** a model can advise
-the computer players, for example on which opponent to prefer. It does not control
-units. Without a model the computer has the same abilities. Setup:
+**Language model (optional):** Under **Options → AI Adviser (LLM)…** a model can make
+campaign plans for the computer players: where to strike next, who creates a diversion,
+what to train, whom to offer an alliance. It does not control units. Without a model the
+computer has the same abilities. With **Compare** only every second computer player gets
+plans. Setup:
 [LLM-ADVISER.md](LLM-ADVISER.md).
 
 ## 7. Logs
 
 - `ai_general.log`: what the computer players decide, and why
-- `llm_adviser.log`: the exchange with the language model
+- `llm_adviser.log`: the plans of the language model and its reasons
+- `llm_plans.jsonl`: situation and plan as raw data
 
-Both are in the game folder and can be deleted at any time. If something looks odd,
+They are in the game folder and can be deleted at any time. If something looks odd,
 `ai_general.log` helps to find the reason. The file `llm_adviser.cfg` contains your
 API key if you entered one: do not pass it on.
 

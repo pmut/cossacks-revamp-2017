@@ -49,6 +49,7 @@
 #include "AiDirector.h"
 #include "AiGeneral.h"
 #include "AiAlliance.h"
+#include "AiOutpost.h"
 #include "LlmSettings.h"
 
 extern City CITY[8];
@@ -66,7 +67,12 @@ extern bool NOPAUSE;
 int AI_Directive[8][AID_COUNT];
 
 //Highest allowed value of every directive
-static const int AID_MaxValue[AID_COUNT] = { 4, 2, 7, 4 };
+static const int AID_MaxValue[AID_COUNT] = { 4, 2, 7, 4, 1023 * 1025 + 1, 1, 4, 7 };
+
+//A plan is forgotten after this time if no new one comes (about 25 minutes)
+static const int kAID_PlanTicks = 87500;
+static int AID_PlanTick[8];
+static int AID_FocusTick[8];
 
 static void AID_ResetThreat( byte NI );
 
@@ -79,6 +85,8 @@ void AID_Reset( byte NI )
 		{
 			AI_Directive[NI][i] = 0;
 		}
+		AID_PlanTick[NI] = 0;
+		AID_FocusTick[NI] = 0;
 		AID_ResetThreat( NI );
 		AIG_Reset( NI );
 		AIA_Reset( NI );
@@ -112,7 +120,43 @@ void DoCmdAiDirective( byte NI, byte Param, int Value )
 	{
 		Value = AID_MaxValue[Param];
 	}
+	if (Param == AID_ALLY)
+	{//Not a state, but something to do now
+		if (Value)
+		{
+			AIA_Propose( NI, byte( Value - 1 ) );
+		}
+		return;
+	}
 	AI_Directive[NI][Param] = Value;
+	if (Param == AID_PLACE)
+	{
+		AID_PlanTick[NI] = Value ? ( tmtmt ? tmtmt : 1 ) : 0;
+	}
+	if (Param == AID_FOCUS)
+	{
+		AID_FocusTick[NI] = tmtmt ? tmtmt : 1;
+	}
+}
+
+int AID_Plan( byte NI, int* x, int* y, bool* Diversion )
+{
+	if (NI > 6 || !AI_Directive[NI][AID_PLACE] || !AID_PlanTick[NI]
+		|| tmtmt < AID_PlanTick[NI] || tmtmt - AID_PlanTick[NI] > kAID_PlanTicks)
+	{
+		return 0;
+	}
+	const int P = AI_Directive[NI][AID_PLACE] - 1;
+	*x = P & 1023;
+	*y = P >> 10;
+	*Diversion = AI_Directive[NI][AID_ROLE] == 1;
+	return AID_PlanTick[NI];
+}
+
+int AID_Focus( byte NI )
+{
+	return NI <= 6 && AID_FocusTick[NI] && tmtmt >= AID_FocusTick[NI] && tmtmt - AID_FocusTick[NI] <= kAID_PlanTicks
+		? AI_Directive[NI][AID_FOCUS] : 0;
 }
 
 //Are the directives in effect for this nation? Missions and campaigns keep
@@ -730,6 +774,31 @@ bool AID_GetTownCenter( byte NI, int* x, int* y )
 
 void CmdAiDirective( byte NI, byte Param, int Value );
 
+//Comparison: only every second computer player gets the adviser
+static bool AiBridge_Advised( int NI )
+{
+	const int Mode = LLMSET.Enabled;
+	if (!Mode || !NATIONS[NI].AI_Enabled)
+	{
+		return false;
+	}
+	if (Mode == 1)
+	{
+		return true;
+	}
+	int K = 0;
+	for (int i = 0; i < NI; i++)
+	{//Also those who are dead by now, so that nobody changes sides
+		K += NATIONS[i].AI_Enabled && NATIONS[i].ThereWasUnit;
+	}
+	return ( K & 1 ) == ( Mode == 3 ? 1 : 0 );
+}
+
+const char* AID_AdviceText( byte NI )
+{
+	return !LLMSET.Enabled || PlayGameMode ? "" : ( AiBridge_Advised( NI ) ? "with adviser" : "without adviser" );
+}
+
 //Real time between two exchanges, in ms
 static const DWORD kBridgePeriod = 3000;
 
@@ -748,6 +817,9 @@ static void AiBridge_CollectNation( byte NI, LlmNation* Out )
 	int Buildings = 0;
 	int Towers = 0;
 	int ArmyProducers = 0;
+	int Power = 0;
+	int Fleet = 0;
+	int Ferries = 0;
 	bool Market = false;
 
 	Nation* NT = NATIONS + NI;
@@ -766,6 +838,7 @@ static void AiBridge_CollectNation( byte NI, LlmNation* Out )
 			continue;
 		}
 		NewMonster* NM = OB->newMons;
+		Power += NM->Building ? 0 : AIG_UnitPower( AIG_ClassOf( NM ), OB->MaxLife );
 		if (NM->Building)
 		{
 			if (NM->Usage == TowerID)
@@ -795,6 +868,8 @@ static void AiBridge_CollectNation( byte NI, LlmNation* Out )
 		else if (NM->LockType)
 		{
 			Ships++;
+			Ferries += NM->Transport ? 1 : 0;
+			Fleet += NM->Transport ? 0 : GetShipForce( NM->Usage ) * 10;
 		}
 		else if (NM->Artilery)
 		{
@@ -874,6 +949,16 @@ static void AiBridge_CollectNation( byte NI, LlmNation* Out )
 	{
 		Out->Directive[i] = AI_Directive[NI][i];
 	}
+	Out->Power = Power;
+	Out->Fleet = Fleet;
+	Out->Ferries = Ferries;
+	Out->Advised = AiBridge_Advised( NI ) ? 1 : 0;
+	if (Out->Advised)
+	{
+		Out->BaseReady = AIO_Ready( NI ) ? 2 : ( AIO_Active( NI ) ? 1 : 0 );
+		Out->AllyMask = AIA_PossibleAllies( NI );
+		AIG_PlanOptions( NI, Out );
+	}
 }
 
 //Called once per frame from PostDrawGameProcess(), outside the simulation
@@ -918,14 +1003,24 @@ void AiBridge_Process()
 		{
 			int Value = D[k].Value[p];
 			int Current = AI_Directive[NI][p];
-			if (p == AID_ARMYSIZE && Value <= 1 && Current <= 1)
-			{//0 and 1 mean the same
-				continue;
-			}
-			if (Value != Current && Value >= 0 && Value <= AID_MaxValue[p])
+			//The same plan again: it stays in effect for longer
+			const bool Again = Value && ( p == AID_PLACE || p == AID_FOCUS );
+			if (( Value != Current || Again ) && Value >= 0 && Value <= AID_MaxValue[p])
 			{
 				CmdAiDirective( byte( NI ), byte( p ), Value );
-				BridgeChanges++;
+				BridgeChanges += Value != Current;
+			}
+		}
+	}
+
+	//Who plays without the adviser in a comparison plays without his old plans
+	for (int i = 0; i < 7; i++)
+	{
+		for (int p = 0; p < AID_COUNT && NATIONS[i].AI_Enabled && !AiBridge_Advised( i ); p++)
+		{
+			if (AI_Directive[i][p])
+			{
+				CmdAiDirective( byte( i ), byte( p ), 0 );
 			}
 		}
 	}
@@ -935,6 +1030,8 @@ void AiBridge_Process()
 	memset( &S, 0, sizeof( S ) );
 	S.PeaceTimeLeft = PeaceTimeLeft;
 	S.Tick = tmtmt;
+	S.Phase = AIG_Phase( &S.PauseMinutes );
+	S.MapSize = msx >> 3;
 	for (int i = 0; i < 7 && S.N < LLM_MAX_NATIONS; i++)
 	{
 		if (NtNUnits[i] > 0)

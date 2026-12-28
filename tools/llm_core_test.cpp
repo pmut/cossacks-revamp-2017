@@ -38,6 +38,8 @@ static LlmNation MakeNation( int Id, bool Computer, int Mask, int Gold, int Near
 	N.ArmyProducers = 2;
 	N.Market = true;
 	N.EnemyNearTown = Near;
+	N.Advised = Computer ? 1 : 0;
+	N.Power = 4000;
 	return N;
 }
 
@@ -55,15 +57,37 @@ int main()
 	S.Nations[1].BuildingsLost = 2;
 	S.Nations[1].UnderAttack = true;
 
+	S.MapSize = 240;
+	S.Phase = 2;
+	S.PauseMinutes = 13;
+	{//places nation 2 can attack, and what it has tried
+		LlmNation& N2 = S.Nations[1];
+		N2.NOptions = 2;
+		LlmOption A = { 220, 115, 0, 0, 480, 2300, 6, 60, 1, 1200 };
+		LlmOption B = { 197, 94, 0, 1, 90, 300, 0, 45, 1, 0 };
+		N2.Options[0] = A;
+		N2.Options[1] = B;
+		N2.NOps = 1;
+		LlmOp O = { 9, 219, 116, 0, 3968, 1379, 2 };
+		N2.Ops[0] = O;
+		N2.AllyMask = 1 << 0;
+		S.Nations[2].NOptions = 1;
+		S.Nations[2].Options[0] = B;
+	}
+
 	//--- question ---
 	int NAdvise = 0;
 	std::string Q = LlmCore_BuildQuestion( S, &NAdvise );
 	printf( "%s\n", Q.c_str() );
 	Check( "two computer players to advise", NAdvise == 2 );
-	Check( "advise list in the question", Q.find( "\"computer_players_to_advise\":[2,3]" ) != std::string::npos );
+	Check( "advise list in the question", Q.find( "\"make_plans_for\":[2,3]" ) != std::string::npos );
 	Check( "resources in the question", Q.find( "\"gold\":45000" ) != std::string::npos );
-	Check( "threat in the question", Q.find( "\"enemy_ships_near_town\":3,\"buildings_lost_recently\":2,\"under_attack\":true" ) != std::string::npos );
-	Check( "prompt: ships are no reason to stay at home", std::string( LlmCore_SystemPrompt() ).find( "NO reason for stance 1" ) != std::string::npos );
+	Check( "threat in the question", Q.find( "\"town_under_attack\":true" ) != std::string::npos );
+	Check( "options in the question", Q.find( "{\"id\":1,\"enemy\":0,\"what\":\"town\",\"where\":\"east\",\"worth\":480,\"defence\":2300,\"towers\":6,\"distance\":60,\"way\":\"sea\",\"beaten_there_by\":1200}" ) != std::string::npos );
+	Check( "earlier attacks in the question", Q.find( "\"last_operations\":[{\"minutes_ago\":9,\"enemy\":0,\"where\":\"east\",\"option\":1,\"sent\":3968,\"left\":1379,\"result\":\"beaten\"}]" ) != std::string::npos );
+	Check( "pause and allies in the question", Q.find( "\"phase\":\"pause\",\"next_wave_in_minutes\":13" ) != std::string::npos
+		&& Q.find( "\"possible_allies\":[0]" ) != std::string::npos && Q.find( "\"allies\":[3]" ) != std::string::npos );
+	Check( "not too long for a small context", ( Q.size() + strlen( LlmCore_SystemPrompt() ) ) / 3 < 3500 );
 
 	//--- request body ---
 	std::string R = LlmCore_BuildRequest( "qwen3:14b", "line 1\n\"quoted\"", Q, true, 1000, 0.2 );
@@ -77,11 +101,11 @@ int main()
 	const char* Body =
 		"{\"id\":\"x\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":"
 		"\"<think>Nation 2 is rich, nation 0 is the human.</think>\\n```json\\n"
-		"{\\\"orders\\\": [\\n"
-		"  {\\\"nation\\\": 2, \\\"military\\\": 9, \\\"stance\\\": 1, \\\"target\\\": 0, \\\"armysize\\\": 3, \\\"reason\\\": \\\"rich, enemy near town \\u00fcber\\\"},\\n"
-		"  {\\\"nation\\\": 3, \\\"military\\\": 2, \\\"stance\\\": 0, \\\"target\\\": 2, \\\"armysize\\\": \\\"x\\\", \\\"reason\\\": \\\"target is an ally\\\"},\\n"
-		"  {\\\"nation\\\": 0, \\\"military\\\": 4, \\\"stance\\\": 2, \\\"target\\\": 2, \\\"armysize\\\": 4, \\\"reason\\\": \\\"human player\\\"},\\n"
-		"  {\\\"nation\\\": 2, \\\"military\\\": 1, \\\"stance\\\": 0, \\\"target\\\": null, \\\"armysize\\\": 1, \\\"reason\\\": \\\"duplicate\\\"}\\n"
+		"{\\\"plans\\\": [\\n"
+		"  {\\\"nation\\\": 2, \\\"target\\\": 2, \\\"role\\\": \\\"diversion\\\", \\\"focus\\\": \\\"siege\\\", \\\"ally\\\": 0, \\\"reason\\\": \\\"mine is weak \\u00fcber\\\"},\\n"
+		"  {\\\"nation\\\": 3, \\\"target\\\": 7, \\\"role\\\": \\\"main\\\", \\\"focus\\\": \\\"tanks\\\", \\\"ally\\\": 4, \\\"reason\\\": \\\"no such option\\\"},\\n"
+		"  {\\\"nation\\\": 0, \\\"target\\\": 1, \\\"role\\\": \\\"main\\\", \\\"focus\\\": \\\"siege\\\", \\\"ally\\\": null, \\\"reason\\\": \\\"human player\\\"},\\n"
+		"  {\\\"nation\\\": 2, \\\"target\\\": 1, \\\"role\\\": \\\"main\\\", \\\"focus\\\": \\\"fleet\\\", \\\"ally\\\": null, \\\"reason\\\": \\\"duplicate\\\"}\\n"
 		"]}\\n```\"},\"finish_reason\":\"stop\"}]}";
 	std::string Content, Error, Log;
 	bool Got = LlmCore_ExtractContent( Body, &Content, &Error );
@@ -91,13 +115,20 @@ int main()
 	int N = LlmCore_ParseOrders( Content, S, D, 8, &Log, &Error );
 	printf( "%s", Log.c_str() );
 	Check( "two decisions (human and duplicate dropped)", N == 2 );
-	//nation 2: military 9 cut to 4, stance 1, target nation 0 -> 1, armysize 3
-	Check( "nation 2 values", N >= 1 && D[0].Nation == 2 && D[0].Value[0] == 4 && D[0].Value[1] == 1
-		&& D[0].Value[2] == 1 && D[0].Value[3] == 3 );
-	//nation 3: the ally is refused as a target, the broken armysize falls back to 1
-	Check( "nation 3 values", N >= 2 && D[1].Nation == 3 && D[1].Value[0] == 2 && D[1].Value[1] == 0
-		&& D[1].Value[2] == 0 && D[1].Value[3] == 1 );
-	Check( "log is plain ASCII", Log.find( "near town ?ber" ) != std::string::npos );
+	Check( "nation 2: place, role, focus, ally", N >= 1 && D[0].Nation == 2 && D[0].Value[LLM_PLACE] == 1 + 197 + 94 * 1024
+		&& D[0].Value[LLM_TARGET] == 1 && D[0].Value[LLM_ROLE] == 1 && D[0].Value[LLM_FOCUS] == 3 && D[0].Value[LLM_ALLY] == 1 );
+	Check( "nation 2: the old dials stay automatic", N >= 1 && !D[0].Value[0] && !D[0].Value[1] && !D[0].Value[3] );
+	//nation 3: only places, words and allies that were offered
+	Check( "nation 3: what does not exist is refused", N >= 2 && D[1].Nation == 3 && !D[1].Value[LLM_PLACE]
+		&& !D[1].Value[LLM_TARGET] && !D[1].Value[LLM_FOCUS] && !D[1].Value[LLM_ALLY] );
+	Check( "log is plain ASCII", Log.find( "weak ?ber" ) != std::string::npos );
+	{//in a comparison one of them gets no plan
+		LlmState S2 = S;
+		S2.Nations[2].Advised = 0;
+		std::string Q2 = LlmCore_BuildQuestion( S2, &NAdvise );
+		Check( "comparison: only one asked about", NAdvise == 1 && Q2.find( "\"make_plans_for\":[2]" ) != std::string::npos );
+		Check( "comparison: only one planned for", LlmCore_ParseOrders( Content, S2, D, 8, 0, &Error ) == 1 && D[0].Nation == 2 );
+	}
 
 	//--- token usage ---
 	int Tokens = 0;
@@ -132,12 +163,12 @@ int main()
 	Check( "ollama: out of tokens reported", !LlmCore_ExtractOllamaContent(
 		"{\"message\":{\"content\":\"\",\"thinking\":\"hmm\"},\"done_reason\":\"length\",\"prompt_eval_count\":1000,\"eval_count\":4000}",
 		&Content, &Error, &Tokens ) && Error.find( "thinking" ) != std::string::npos && Tokens == 5000 );
-	Check( "prompt asks computers to team up against humans", std::string( LlmCore_SystemPrompt() ).find( "against the human players" ) != std::string::npos );
+	Check( "prompt: learn from beaten attacks", std::string( LlmCore_SystemPrompt() ).find( "do not simply repeat it" ) != std::string::npos );
 
 	//--- broken answers ---
 	Check( "no JSON in the text", LlmCore_ParseOrders( "I think they should attack.", S, D, 8, 0, &Error ) == -1 );
-	Check( "no orders list", LlmCore_ParseOrders( "{\"answer\": 1}", S, D, 8, 0, &Error ) == -1 );
-	Check( "truncated JSON", LlmCore_ParseOrders( "{\"orders\": [{\"nation\": 2, }", S, D, 8, 0, &Error ) == -1 );
+	Check( "no plans list", LlmCore_ParseOrders( "{\"answer\": 1}", S, D, 8, 0, &Error ) == -1 );
+	Check( "truncated JSON", LlmCore_ParseOrders( "{\"plans\": [{\"nation\": 2, }", S, D, 8, 0, &Error ) == -1 );
 	Check( "body is not JSON", !LlmCore_ExtractContent( "<html>Bad gateway</html>", &Content, &Error ) );
 
 	//--- error texts of failed requests ---

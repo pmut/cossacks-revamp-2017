@@ -98,11 +98,15 @@ Programm oder Python ist nicht nötig.
 Eine Zeile unter der Rohstoffleiste zeigt, dass es läuft. Ollama auf einem anderen Rechner,
 Online-Anbieter und alle Meldungen erklärt die **[ausführliche Anleitung](docs/LLM-ANBINDUNG.md)**.
 
-**Was es bringt:** Das Modell setzt nur etwa einmal pro Minute vier Werte: wie viel in die Armee
-fließt, angreifen oder verteidigen, bevorzugter Gegner, Größe der Armeen. Der General behandelt
-sie als Wünsche. In unseren eigenen Partien mit `qwen3:14b` hat das **wenig ausgemacht**: Der Rat
-war fast immer derselbe. Seine neue Stärke verdankt der Computer dem General, und der arbeitet
-**ganz ohne Modell**. Der Berater ist eine Zugabe zum Experimentieren und eine Grundlage für mehr.
+**Was er tut (ab 1.42-ai21):** Alle paar Minuten entwirft das Modell für jeden Computerspieler einen
+**Feldzugsplan**: welcher Ort als Nächstes angegriffen wird, wer ablenkt, was verstärkt ausgebildet wird und
+wem ein Bündnis angeboten wird. Es kennt die Lage und das Ergebnis der letzten Angriffe. Der General
+lehnt aussichtslose Pläne ab.
+
+**Was es bringt, ist offen.** Früher durfte das Modell nur vier Regler stellen, und das hat in unseren
+Partien wenig ausgemacht. Ob die Pläne mehr bringen, kannst du selbst prüfen: Mit **Compare** bekommt
+nur jeder zweite Computerspieler Pläne, und `ai_general.log` vergleicht beide. Seine Stärke verdankt der
+Computer dem General, und der arbeitet **ganz ohne Modell**.
 
 ## Dokumentation
 

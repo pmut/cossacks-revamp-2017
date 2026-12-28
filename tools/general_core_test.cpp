@@ -582,6 +582,42 @@ int main( int argc, char** )
 	Run( &W, 100 );
 	Check( "base: then attacks from there", W.B.Launches >= 1 && W.Spot[0].Value == 0 );
 
+	//--- campaign plan of the adviser
+	Init( &W );
+	W.Growth = 0;
+	AddArmy( &W, 10, 10, 200, 3000 );
+	AddSpot( &W, 25, 10, 200, 0, 100 );
+	AddSpot( &W, 10, 45, 200, 0, 60 );
+	Run( &W, 4 );
+	Check( "plan: without one the better place", W.B.Launches >= 1 && W.B.Army[0].X == 25 );
+	Init( &W );
+	W.Growth = 0;
+	W.In.PlanTick = 1;
+	W.In.PlanX = 12;
+	W.In.PlanY = 44;
+	AddArmy( &W, 10, 10, 200, 3000 );
+	AddSpot( &W, 25, 10, 200, 0, 100 );
+	AddSpot( &W, 10, 45, 200, 0, 60 );
+	Run( &W, 4 );
+	Check( "plan: the place of the plan", W.B.Launches >= 1 && W.B.Army[0].Y == 45 );
+	Run( &W, 150 );
+	Check( "plan: the results are noted", W.B.NOps >= 1 && W.B.Won >= 1 && W.B.Ops[0].Result == AIG_TAKEN && W.B.Ops[0].Y == 45 && W.B.Ops[0].Sent == 3000 );
+	Init( &W );
+	W.Growth = 0;
+	W.In.PlanTick = 1;
+	W.In.PlanX = 60;
+	W.In.PlanY = 60;
+	AddArmy( &W, 10, 10, 200, 3000 );
+	AddSpot( &W, 60, 60, 9000, 0, 500 );
+	Run( &W, 200 );
+	Check( "plan: a hopeless one is refused", W.B.Launches == 0 );
+	W.B.PlanTick = 1;
+	W.B.PlanFails = 2;
+	AddSpot( &W, 58, 58, 0, 0, 40 );
+	AddSpot( &W, 10, 40, 100, 0, 100 );
+	Run( &W, 4 );
+	Check( "plan: dropped after two defeats", W.B.Launches == 1 && W.B.Army[0].Y == 40 );
+
 	//--- waves against human players
 	{
 		AigTruce T;
