@@ -18,7 +18,8 @@
 //
 //What he decides is written to ai_general.log in the game folder.
 //ai_general.cfg can give single nations the old army logic, to compare both
-//in one game (single player only): a line "old=2,3".
+//in one game (single player only): a line "old=2,3". "pause=20" sets the
+//minutes between two waves against human players (15), 0 = no pauses.
 
 #include "ddini.h"
 #include "ResFile.h"
@@ -63,6 +64,9 @@ static const int kFightDist = 6;       //cells; the battle code sees a little le
 static const int kGrenadeDist = 8;
 static const int kSiegeTicks = 3000;   //guns may shoot at a place for this long
 static const int kRaidPause = 4000;    //ticks between two cavalry raids
+static const int kMinute = 3500;       //ticks, about 58 per second
+static const int kPauseMinutes = 15;   //between two waves against human players
+static const int kBoarding = 2 * kMinute; //the ferries load this long before the next one
 static const int kRallyKeep = 5000;    //the rally point stays for this long
 
 #define AIG_GRID 128                    //squares of 2x2 cells per side
@@ -98,6 +102,12 @@ static bool AtFront[8][AIG_MAXARMIES];  //belongs to the forward base
 static int GunsNear[8][AIG_MAXARMIES];  //all guns around an army
 static int MortarsNear[8][AIG_MAXARMIES]; //those that outrange towers
 static int SiegeTick[8][AIG_MAXARMIES], SiegeX[8][AIG_MAXARMIES], SiegeY[8][AIG_MAXARMIES];
+static AigTruce Truce;                  //one for all computer players
+static bool TruceFresh = true;          //first look at this game
+static int PauseWish = kPauseMinutes;   //from ai_general.cfg
+static int AttackUnits[8], AttackTick[8]; //soldiers on the attack against humans
+static bool OnlyHumans[8];              //no other enemies left
+static int CalledBack[8];               //begin of the pause in which the armies were
 #define AIG_MAXBAD 12
 static int BadPlace[8][AIG_MAXBAD], BadUntil[8][AIG_MAXBAD];
 
@@ -121,6 +131,7 @@ static void CoreLog( const char* Text, void* User )
 static void ReadConfig()
 {
 	OldLogic = 0;
+	PauseWish = kPauseMinutes;
 	FILE* F = fopen( "ai_general.cfg", "r" );
 	if (!F)
 	{
@@ -129,6 +140,11 @@ static void ReadConfig()
 	char Line[128];
 	while (fgets( Line, sizeof( Line ), F ))
 	{
+		if (!strncmp( Line, "pause=", 6 ))
+		{
+			PauseWish = atoi( Line + 6 );
+			PauseWish = PauseWish < 0 ? 0 : ( PauseWish > 120 ? 120 : PauseWish );
+		}
 		if (!strncmp( Line, "old=", 4 ))
 		{
 			for (char* c = Line + 4; *c; c++)
@@ -185,6 +201,13 @@ void AIG_Reset( byte NI )
 	AIE_Reset( NI );
 	AIO_Reset( NI );
 	AIR_Reset( NI );
+	memset( &Truce, 0, sizeof( Truce ) );
+	Truce.Quiet = -1;
+	TruceFresh = true;
+	AttackUnits[NI] = 0;
+	AttackTick[NI] = -1;
+	OnlyHumans[NI] = false;
+	CalledBack[NI] = -1;
 	ReadConfig();
 }
 
@@ -496,6 +519,74 @@ static bool Besieges( int NI, int Id, const AigArmyState* St, int Dist )
 	return tmtmt - SiegeTick[NI][Id] < kSiegeTicks;
 }
 
+//Do the armies leave the human players alone now?
+static bool Pausing( int NI )
+{
+	return Truce.State == AIG_PAUSE && AIG_Active( byte( NI ) );
+}
+
+//The same for everything that goes against all enemies at once: landings,
+//raids, the fleet. Not while there are other enemies than humans.
+static bool AllPause( int NI )
+{
+	return Pausing( NI ) && OnlyHumans[NI];
+}
+
+//Belongs the place an army attacks to a human player?
+static bool HumanAt( int NI, int x, int y )
+{
+	int Best = 1000;
+	bool Human = false;
+	for (int i = 0; i < NSpots[NI]; i++)
+	{
+		const AigSpot& S = Spots[NI][i];
+		int D = AIG_Dist( S.X - x, S.Y - y );
+		if (( S.Value > 0 || S.Towers ) && D < Best)
+		{
+			Best = D;
+			Human = S.Human != 0;
+		}
+	}
+	return Human;
+}
+
+static void UpdateTruce( int NI )
+{
+	//The file is local: in a network game everybody takes the same value
+	const int Pause = ( NPlayers > 1 ? kPauseMinutes : PauseWish ) * kMinute;
+	if (TruceFresh)
+	{
+		TruceFresh = false;
+		if (tmtmt > 6000 && Pause)
+		{//A loaded game: time to look around
+			Truce.State = AIG_PAUSE;
+			Truce.Since = tmtmt;
+			Truce.Length = Pause < 5 * kMinute ? Pause : 5 * kMinute;
+			LogLine( NI, "waves: game loaded, no attacks on human players for a while" );
+			return;
+		}
+	}
+	int All = 0;
+	for (int i = 0; i < 7; i++)
+	{
+		All += AttackTick[i] >= 0 && tmtmt - AttackTick[i] < 500 ? AttackUnits[i] : 0;
+	}
+	const int Total = Truce.Total;
+	if (AIG_TruceStep( &Truce, tmtmt, All, Pause ))
+	{
+		char t[160];
+		if (Truce.State == AIG_PAUSE)
+		{
+			sprintf( t, "waves: the attack is over (%d attackers), the next one not before %d", Total, tmtmt + Truce.Length );
+		}
+		else
+		{
+			sprintf( t, Truce.State == AIG_WAVE ? "waves: an attack on a human player begins" : "waves: the pause is over" );
+		}
+		LogLine( NI, t );
+	}
+}
+
 static void CollectSpots( byte NI )
 {
 	static short Index[AIG_GRID * AIG_GRID];
@@ -564,6 +655,44 @@ static void CollectSpots( byte NI )
 		}
 	}
 	NSpots[NI] = N;
+	OnlyHumans[NI] = N > 0;
+	for (int i = 0; i < N; i++)
+	{
+		OnlyHumans[NI] = OnlyHumans[NI] && ( !SP[i].Building || SP[i].Human );
+	}
+}
+
+//A new pause: who is attacking a human player goes back. Home: where to, or
+//null for troops on a foreign coast who have nowhere to go.
+static int CallBack( int NI, const AigArmy* Arm, int N, const int* Home )
+{
+	int Called = 0;
+	for (int i = 0; i < N; i++)
+	{
+		AigArmyState* St = &Brain[NI].Army[Arm[i].Id];
+		if (St->State != AIG_ATTACK || !HumanAt( NI, St->X, St->Y ))
+		{
+			continue;
+		}
+		St->State = Home ? AIG_RETREAT : AIG_GATHER;
+		St->X = Home ? Home[0] : Arm[i].X;
+		St->Y = Home ? Home[1] : Arm[i].Y;
+		St->Since = tmtmt;
+		St->Quiet = St->Stuck = 0;
+		Called++;
+	}
+	return Called;
+}
+
+static int CountAttackers( int NI, const AigArmy* Arm, int N )
+{
+	int U = 0;
+	for (int i = 0; i < N; i++)
+	{
+		const AigArmyState* St = &Brain[NI].Army[Arm[i].Id];
+		U += St->State == AIG_ATTACK && HumanAt( NI, St->X, St->Y ) ? Arm[i].Units : 0;
+	}
+	return U;
 }
 
 static void UpdateMix( City* CT, Nation* NT );
@@ -841,6 +970,7 @@ static void UpdateEmbark( City* CT, const AigArmy* Arm, int NA )
 		Go = HomeUnits[NI] >= Need;
 	}
 	if (HomeUnits[NI] < 15 || Danger || PeaceTimeLeft || OverseasSince[NI] < 0
+		|| ( AllPause( NI ) && AIG_TruceLeft( &Truce, tmtmt ) > kBoarding )
 		|| AID_Stance( byte( NI ) ) == 1)
 	{
 		Go = false;
@@ -1037,6 +1167,31 @@ void AIG_City( City* CT )
 		In.WallX = -1;
 	}
 	CollectGuns( CT );
+	UpdateTruce( NI );
+	static AigSpot Calm[AIG_MAXSPOTS];
+	if (Pausing( NI ))
+	{//Humans are no targets now, but whoever comes near is fought as always
+		if (CalledBack[NI] != Truce.Since)
+		{
+			CalledBack[NI] = Truce.Since;
+			const int Home[2] = { In.RallyX, In.RallyY };
+			const int Base[2] = { bx, by };
+			int N = CallBack( NI, Arm, NA, Home ) + CallBack( NI, Front, NB, Base ) + CallBack( NI, Far, NF, 0 );
+			if (N)
+			{
+				char t[100];
+				sprintf( t, "waves: %d armies break off their attack", N );
+				LogLine( NI, t );
+			}
+		}
+		memcpy( Calm, Spots[NI], NSpots[NI] * sizeof( AigSpot ) );
+		for (int i = 0; i < NSpots[NI]; i++)
+		{
+			Calm[i].Value = Calm[i].Human ? 0 : Calm[i].Value;
+		}
+		In.Spots = Calm;
+		In.WallX = -1;
+	}
 	AIG_Think( B, In, Ord );
 	UpdateEmbark( CT, Arm, NA );
 	if (B->SiteWish)
@@ -1108,8 +1263,11 @@ void AIG_City( City* CT )
 	{
 		In.Armies = Far;
 		In.NArmies = NF;
+		In.Peace = In.Peace || AllPause( NI );
 		AIG_ThinkAway( B, In, FarOrd );
 	}
+	AttackUnits[NI] = CountAttackers( NI, Arm, NA ) + CountAttackers( NI, Front, NB ) + CountAttackers( NI, Far, NF );
+	AttackTick[NI] = tmtmt;
 
 	if (tmtmt < LastReport[NI] || tmtmt - LastReport[NI] >= 1500)
 	{
@@ -1126,6 +1284,11 @@ void AIG_City( City* CT )
 		{
 			Units += Front[i].Units;
 			Power += Front[i].Power;
+		}
+		if (Truce.State == AIG_PAUSE)
+		{
+			sprintf( t, "waves: pause, %d ticks left", AIG_TruceLeft( &Truce, tmtmt ) );
+			LogLine( NI, t );
 		}
 		AIR_Report( CT, t );
 		if (t[0])
@@ -1409,6 +1572,10 @@ static bool PlanLanding( City* CT, OneObject* Ferry, int Power )
 bool AIG_WaveSails( City* CT, int Loaded, int All, int Men, int Waited )
 {
 	int NI = CT->NI;
+	if (AllPause( NI ) && !AIR_Sea( byte( NI ) ))
+	{//On board already, but not yet
+		return false;
+	}
 	if (WaveTick[NI] >= 0 && tmtmt >= WaveTick[NI] && tmtmt - WaveTick[NI] < 400)
 	{
 		return true;
@@ -1418,12 +1585,15 @@ bool AIG_WaveSails( City* CT, int Loaded, int All, int Men, int Waited )
 	{//Settlers do not wait for a fleet
 		return true;
 	}
-	//The first wave must be able to stay there; later ones may be smaller
+	//The first wave must be able to stay there; later ones may be smaller, but
+	//with pauses between the waves each of them has to count
 	int Fleet = AIG_FerriesWanted( CT );
 	Fleet = Fleet > All ? Fleet : All;
+	const bool Waves = Truce.Length > 0 && OnlyHumans[NI];
 	int Need = Held ? 2 : 4;
+	Need = Waves && Fleet * 3 / 4 > Need ? Fleet * 3 / 4 : Need;
 	Need = Need > Fleet ? Fleet : Need;
-	if (Loaded < Need && Waited < ( Held ? 1200 : 4000 ))
+	if (Loaded < Need && Waited < ( Held ? ( Waves ? 2500 : 1200 ) : 4000 ))
 	{
 		return false;
 	}
@@ -1439,10 +1609,50 @@ bool AIG_WaveSails( City* CT, int Loaded, int All, int Men, int Waited )
 	return true;
 }
 
+int AIG_FleetHome( City* CT )
+{
+	int NI = CT->NI;
+	if (!AllPause( NI ) || AIG_TruceLeft( &Truce, tmtmt ) <= kBoarding)
+	{//The warships put to sea before the ferries
+		return -1;
+	}
+	int NU = NtNUnits[NI];
+	word* Units = NatList[NI];
+	for (int i = 0; i < NU; i++)
+	{
+		OneObject* OB = Units[i] != 0xFFFF ? Group[Units[i]] : 0;
+		if (OB && OB->NNUM == NI && !OB->Sdoxlo && OB->NewBuilding && OB->newMons->Usage == PortID)
+		{
+			int A = WaterArea( OB->RealX >> 10, OB->RealY >> 10 );
+			if (A >= 0)
+			{
+				return A;
+			}
+		}
+	}
+	return -1;
+}
+
+bool AIG_FleetReturns( City* CT, int Area )
+{
+	const int Home = AIG_FleetHome( CT );
+	if (Home < 0 || Area < 0 || Area >= GTOP[1].NAreas || Area == Home
+		|| GTOP[1].MotionLinks[Home + Area * GTOP[1].NAreas] >= 0xFFFE)
+	{
+		return false;
+	}
+	return AIG_Dist( GTOP[1].TopMap[Area].x - GTOP[1].TopMap[Home].x, GTOP[1].TopMap[Area].y - GTOP[1].TopMap[Home].y ) > 48;
+}
+
 int AIG_FleetGoal( City* CT, Brigade* BR )
 {
 	int NI = CT->NI;
 	int bx, by;
+	const int Home = AIG_FleetHome( CT );
+	if (Home >= 0)
+	{
+		return Home;
+	}
 	if (!AIG_Active( byte( NI ) ) || !AIO_Beach( byte( NI ), &bx, &by ))
 	{
 		return -1;
@@ -1643,7 +1853,7 @@ void AIG_ArmyCreated( City* CT, int Id )
 bool AIG_RaidDue( City* CT )
 {
 	int NI = CT->NI;
-	return CT->Difficulty && !PeaceTimeLeft && OverseasSince[NI] < 0 && ( tmtmt < LastRaid[NI] || tmtmt - LastRaid[NI] >= kRaidPause );
+	return CT->Difficulty && !PeaceTimeLeft && !AllPause( NI ) && OverseasSince[NI] < 0 && ( tmtmt < LastRaid[NI] || tmtmt - LastRaid[NI] >= kRaidPause );
 }
 
 void AIG_RaidStarted( City* CT )

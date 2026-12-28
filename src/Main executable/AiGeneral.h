@@ -87,6 +87,11 @@ void AIG_ResetFerries( byte NI );
 //Shall the loaded ferries put to sea now? Loaded, All: ferries at the own
 //coast; Men: on board; Waited: ticks since this one is full
 bool AIG_WaveSails( City* CT, int Loaded, int All, int Men, int Waited );
+//Pause between two waves against the human players. The home water of the
+//fleet while it lasts, otherwise -1.
+int AIG_FleetHome( City* CT );
+//Is this group still on the way home? Then it does not stop to fight.
+bool AIG_FleetReturns( City* CT, int Area );
 //Water area this group of warships shall go to, or -1
 int AIG_FleetGoal( City* CT, Brigade* BR );
 //Soldiers who are not where the army at home gathers: to the settlers

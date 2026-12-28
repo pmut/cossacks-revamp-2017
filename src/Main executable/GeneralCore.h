@@ -168,6 +168,24 @@ int AIG_ChooseCoast( const AigInput& In, const AigBrain* B, const AigCoast* C, i
 //We were beaten here by this strength
 void AIG_RememberPlace( AigBrain* B, int x, int y, int Power, int Tick );
 
+//Waves against human players: after a large attack all computer players
+//together leave them alone for a while, then the next one comes.
+enum { AIG_CALM = 0, AIG_WAVE, AIG_PAUSE };
+struct AigTruce
+{
+	int State;
+	int Since;      //tick when the state began
+	int Quiet;      //nobody has attacked since, or -1
+	int Last;       //attackers at the last step
+	int Total;      //attackers of this wave, all together
+	int Length;     //of the running pause in ticks
+};
+//Attackers: soldiers of all computer players on the attack against humans.
+//Pause: ticks between two waves, 0 = no pauses. True: the state has changed.
+bool AIG_TruceStep( AigTruce* T, int Tick, int Attackers, int Pause );
+//Ticks until the next wave may start, 0 = no pause
+int AIG_TruceLeft( const AigTruce* T, int Tick );
+
 int AIG_Dist( int dx, int dy );
 //Enemy strength around a place
 int AIG_PowerNear( const AigInput& In, int x, int y, int r, bool WithTowers );

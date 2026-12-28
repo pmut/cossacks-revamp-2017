@@ -18,6 +18,9 @@ static const int kPatience = 5000;  //ticks after which less superiority is acce
 static const int kMemoryHalf = 4000;//ticks after which a defeat counts half
 static const int kMarchMax = 14000; //an attack that takes longer is given up
 static const int kBaseDist = 28;    //targets farther away get a forward base first
+static const int kWaveBig = 150;    //so many attackers make a large attack
+static const int kWaveMax = 21000;  //about 6 minutes: then it is enough in any case
+static const int kWaveQuiet = 3500; //about a minute without an attack: it is over
 static const int kShore = 9;        //a landing nearer to a building is under fire
 
 int AIG_Dist( int dx, int dy )
@@ -25,6 +28,66 @@ int AIG_Dist( int dx, int dy )
 	if (dx < 0) dx = -dx;
 	if (dy < 0) dy = -dy;
 	return dx > dy ? dx + ( dy >> 1 ) : dy + ( dx >> 1 );
+}
+
+bool AIG_TruceStep( AigTruce* T, int Tick, int Attackers, int Pause )
+{
+	const int Old = T->State;
+	if (Attackers > T->Last && T->State != AIG_PAUSE)
+	{
+		T->Total += Attackers - T->Last;
+	}
+	T->Last = Attackers;
+	if (Pause <= 0)
+	{
+		T->State = AIG_CALM;
+		T->Total = 0;
+		return Old != T->State;
+	}
+	switch (T->State)
+	{
+	case AIG_CALM:
+		if (Attackers > 0)
+		{
+			T->State = AIG_WAVE;
+			T->Quiet = -1;
+		}
+		break;
+	case AIG_WAVE:
+		if (Attackers > 0)
+		{
+			T->Quiet = -1;
+		}
+		else if (T->Quiet < 0)
+		{
+			T->Quiet = Tick;
+		}
+		if (Tick - T->Since >= kWaveMax || ( T->Quiet >= 0 && Tick - T->Quiet >= kWaveQuiet && T->Total >= kWaveBig ))
+		{
+			T->State = AIG_PAUSE;
+			T->Length = Pause;
+		}
+		break;
+	default:
+		if (Tick - T->Since >= T->Length || Tick < T->Since)
+		{
+			T->State = AIG_CALM;
+			T->Total = 0;
+			T->Last = 0;
+		}
+	}
+	if (T->State != Old)
+	{
+		T->Since = Tick;
+		return true;
+	}
+	return false;
+}
+
+int AIG_TruceLeft( const AigTruce* T, int Tick )
+{
+	const int Left = T->State == AIG_PAUSE ? T->Since + T->Length - Tick : 0;
+	return Left > 0 ? Left : 0;
 }
 
 int AIG_UnitPower( int Class, int Life )

@@ -92,6 +92,26 @@ vor dem Gegner fest und greift von dort an:
 Ziele in der Nähe der eigenen Stadt greift er weiter direkt an. Auf „Leicht“
 gibt es keinen Stützpunkt.
 
+## Wellen und Pausen (ab 1.42-ai18)
+
+Damit neben der Abwehr Zeit zum Spielen bleibt, greifen die Computerspieler
+Menschen in Wellen an. Die Pause gilt für alle gemeinsam.
+
+- **Welle:** Sie beginnt mit dem ersten Angriff auf einen Menschen und endet,
+  wenn eine Minute lang niemand mehr angreift und insgesamt mindestens 150 Mann
+  beteiligt waren, spätestens nach 6 Minuten.
+- **Pause:** 15 Minuten. Die Armeen ziehen sich zurück, Landungen und Überfälle
+  ruhen, die Flotte fährt heim. Die Computerspieler bauen, forschen und sammeln
+  Truppen. Wer ihnen zu nahe kommt, wird weiterhin bekämpft.
+- **Danach:** Zwei Minuten vor dem Ende gehen Truppen an Bord und die
+  Kriegsschiffe laufen aus. Fähren warten aufeinander, damit die Welle groß ist.
+- **Laden:** Nach dem Laden eines Spielstands sind es zunächst 5 Minuten.
+
+Gezählt werden Spieltakte (3500 je Minute). Bei anderer Spielgeschwindigkeit
+dauert es entsprechend länger oder kürzer. Gegen andere Computerspieler gibt es
+keine Pausen. Die Länge lässt sich im Einzelspieler ändern: Datei
+`ai_general.cfg` im Spielordner mit der Zeile `pause=20` (Minuten, 0 = aus).
+
 ## Artillerie und Belagerung (ab 1.42-ai17)
 
 - **Depots:** Ab 60 Bauern und 40 Soldaten baut er ein Artilleriedepot, später
@@ -107,7 +127,7 @@ Ist Artillerie in den Spieloptionen abgeschaltet, entfällt das.
 
 ## Flucht und Neugründung (ab 1.42-ai17)
 
-- **Wann:** wenn kein Rathaus mehr steht oder der Feind in der Stadt 1200 Takte
+- **Wann:** wenn kein Rathaus mehr steht oder der Feind in der Stadt 2000 Takte
   lang mehr als doppelt so stark ist wie alle Soldaten und Türme dort.
 - **Wohin:** an einen Ort weit weg vom Feind, möglichst mit Wald und Stein. Ist
   die eigene Insel nicht sicher, geht es per Fähre an eine andere Küste.
@@ -171,7 +191,8 @@ Spielordner:
 In Klammern steht die Stärke, danach der Ort in Kartenfeldern zu 256 Pixeln.
 Alle 1500 Takte folgt eine Übersicht mit Truppen, Mix und Wirtschaft (Bauern
 ohne Arbeit, Baustellen, untätige Kasernen, Vorräte) und Flotte (`navy:`,
-Schiffe, Forschung, Türme) und zum Stützpunkt (`base:`), in Not auch zur Stadt (`town:`). Die Datei darf
+Schiffe, Forschung, Türme) und zum Stützpunkt (`base:`), in Not auch zur Stadt (`town:`), dazu
+Beginn und Ende der Wellen (`waves:`). Die Datei darf
 jederzeit gelöscht werden.
 
 ## Alte und neue Logik vergleichen

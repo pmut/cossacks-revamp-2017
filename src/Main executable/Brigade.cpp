@@ -4824,8 +4824,9 @@ static bool ShipFleetExists( City* CT, Brigade* BR )
 void MakeShipBattleLink( Brigade* BR )
 {
 	if ( PeaceTimeLeft )return;
-	if ( TryToBeatByShips( BR ) )return;
 	Ship_Battle* OR = (Ship_Battle*) BR->BOrder;
+	//Between two waves the fleet goes home and guards the own coast
+	if ( !AIG_FleetReturns( BR->CT, OR->CurTop ) && TryToBeatByShips( BR ) )return;
 	if ( OR->Params[1] != -1 )
 	{
 		OR->CurTop = OR->Params[1];
@@ -4924,6 +4925,7 @@ void MakeShipBattleLink( Brigade* BR )
 			return;
 		}
 	}
+	if ( AIG_FleetHome( CT ) >= 0 )return;
 	//AI fix: hold small groups back until a fleet of kFleetMin ships is
 	//together. New ships start at the port, so they gather there and are
 	//merged by the code above; TryToBeatByShips (at the top) still lets them

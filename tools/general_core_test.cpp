@@ -582,6 +582,30 @@ int main( int argc, char** )
 	Run( &W, 100 );
 	Check( "base: then attacks from there", W.B.Launches >= 1 && W.Spot[0].Value == 0 );
 
+	//--- waves against human players
+	{
+		AigTruce T;
+		memset( &T, 0, sizeof( T ) );
+		T.Quiet = -1;
+		int t = 0;
+		for (; t < 1000; t += 64) AIG_TruceStep( &T, t, 0, 52500 );
+		Check( "waves: no pause without an attack", T.State == AIG_CALM );
+		for (; t < 5000; t += 64) AIG_TruceStep( &T, t, 200, 52500 );
+		Check( "waves: a large attack", T.State == AIG_WAVE && T.Total == 200 );
+		for (; t < 7000; t += 64) AIG_TruceStep( &T, t, 0, 52500 );
+		Check( "waves: not over after half a minute", T.State == AIG_WAVE );
+		for (; t < 9000; t += 64) AIG_TruceStep( &T, t, 0, 52500 );
+		Check( "waves: then the pause", T.State == AIG_PAUSE );
+		const int Begin = T.Since;
+		for (; T.State == AIG_PAUSE; t += 64) AIG_TruceStep( &T, t, 0, 52500 );
+		Check( "waves: as long as wanted", T.Since - Begin >= 52500 && T.Since - Begin < 52600 );
+		const int Calm = t;
+		for (; T.State != AIG_PAUSE && t < Calm + 60000; t += 64) AIG_TruceStep( &T, t, ( t / 6400 ) & 1 ? 20 : 0, 52500 );
+		Check( "waves: small attacks end after a while, too", T.State == AIG_PAUSE && t - Calm < 35000 );
+		for (; t < Calm + 200000; t += 64) AIG_TruceStep( &T, t, 300, 0 );
+		Check( "waves: can be switched off", T.State == AIG_CALM && !AIG_TruceLeft( &T, t ) );
+	}
+
 	//--- unit ratings
 	Check( "a mortar cannot defend itself: less than a cannon", AIG_UnitPower( AIG_ART, 100 ) < AIG_UnitPower( AIG_ART, 25000 ) );
 	Check( "a cannon counts, a pikeman counts less", AIG_UnitPower( AIG_ART, 25000 ) > 4 * AIG_UnitPower( AIG_MELEE, 95 ) );

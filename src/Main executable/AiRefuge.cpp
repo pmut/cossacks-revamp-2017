@@ -53,7 +53,7 @@ int GetTopology( int x, int y );
 
 static const int kMen = 60;             //settlers
 static const int kStep = 64;            //ticks between two looks
-static const int kHopeless = 1200;      //the town must be lost for so long
+static const int kHopeless = 2000;      //the town must be lost for so long
 static const int kTownArea = 15;        //cells around the centre
 static const int kMinEnemy = 1500;      //less is a raid, not the end
 static const int kTravel = 12000;       //nobody got there in this time: elsewhere
