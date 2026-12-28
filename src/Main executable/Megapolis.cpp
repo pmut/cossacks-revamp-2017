@@ -2455,10 +2455,11 @@ bool City::BuildNow( word NIndex )
 	if ( PresentProject || !AIE_MayBuild( this, NIndex ) )return false;
 	GeneralObject* IGO = Nat->Mon[NIndex];
 	const int Before = NConstructions;
-	if ( IGO->newMons->Usage == PortID )
+	const bool Port = IGO->newMons->Usage == PortID;
+	if ( Port || IGO->newMons->Usage == TowerID )
 	{
 		int x, y;
-		if ( AIE_FindPortPlace( this, NIndex, &x, &y ) )
+		if ( Port ? AIE_FindPortPlace( this, NIndex, &x, &y ) : AIE_FindTowerPlace( this, NIndex, &x, &y ) )
 		{
 			int IDX = SmartCreationUnit( Nat->NNUM, NIndex, x, y );
 			if ( IDX >= 0 )AddConstruction( Group[IDX] );

@@ -45,6 +45,8 @@ int AIG_Mix( City* CT, int Class );
 //Own fighting strength in percent of the strongest enemy's
 int AIG_StrengthPercent( City* CT );
 int AIG_CellsBetween( int x1, int y1, int x2, int y2, void* );
+//Strength of enemy soldiers around a cell of 256 pixels
+int AIG_EnemyPowerNear( byte NI, int x, int y, int r );
 
 //--- Beyond the sea ---
 //No enemy can be reached on foot

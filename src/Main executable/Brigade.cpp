@@ -28,6 +28,7 @@
 #include "Safety.h"
 #include "EinfoClass.h"
 #include "AiGeneral.h"
+#include "AiEconomy.h"
 
 extern int PeaceTimeLeft;
 void CheckArmies( City* CT );
@@ -5738,6 +5739,8 @@ static void FerryLink( Brigade* BR )
 		//(casting off would drown whoever is on the gangway)
 		if ( TRANS->NInside < DORD->NU && tmtmt - DORD->LoadX < 500 )return;
 		if ( OthersLoad( BR ) && tmtmt - DORD->LoadX < 1500 )return;
+		//Enemy fleet about: give the own one time to clear the way
+		if ( AIE_SeaTooDangerous( CT ) && tmtmt - DORD->LoadX < 3000 )return;
 		if ( ( ( tmtmt >> 3 ) + BR->ID ) & 7 )return; //the search takes time
 		int P = AIG_LandingPlace( CT, TRANS, tmtmt - DORD->LoadX );
 		if ( P < 0 )return; //no free beach in the moment

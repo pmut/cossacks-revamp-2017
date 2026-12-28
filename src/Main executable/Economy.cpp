@@ -606,12 +606,30 @@ void AI_BalanceResourcesOnMarket( byte NI )
 		Value[i] = double( Amount[i] ) * ECO.ResCostSell1[NI][i];
 	}
 
+	//The richer the nation, the more a stock has to hold: 6000 wood are
+	//nothing for a town that has a million stone
+	int Richest = 0;
+	for (int i = 0; i < 6; i++)
+	{
+		if (Amount[i] > Richest)
+		{
+			Richest = Amount[i];
+		}
+	}
+	int LowStock = kAiLowStock;
+	int TargetStock = kAiTargetStock;
+	if (Richest > 100000)
+	{
+		LowStock = 10000;
+		TargetStock = Richest > 300000 ? 40000 : 25000;
+	}
+
 	//What to buy: an almost empty stock first, else the least valuable one
 	int Buy = -1;
 	bool Bottleneck = false;
 	for (int i = 0; i < 6; i++)
 	{
-		if (Amount[i] < kAiLowStock && ( -1 == Buy || Amount[i] < Amount[Buy] ))
+		if (Amount[i] < LowStock && ( -1 == Buy || Amount[i] < Amount[Buy] ))
 		{
 			Buy = i;
 			Bottleneck = true;
@@ -658,7 +676,7 @@ void AI_BalanceResourcesOnMarket( byte NI )
 	int SellAmount = 0;
 	if (Bottleneck)
 	{//Restore a working stock of the missing resource
-		SellAmount = int( double( kAiTargetStock - Amount[Buy] ) / Rate ) + 1;
+		SellAmount = int( double( TargetStock - Amount[Buy] ) / Rate ) + 1;
 		if (SellAmount > Amount[Sell] / 4)
 		{
 			SellAmount = Amount[Sell] / 4;

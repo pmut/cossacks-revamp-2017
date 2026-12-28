@@ -275,6 +275,19 @@ int AIG_CellsBetween( int x1, int y1, int x2, int y2, void* )
 	return LinksDist[T1 * NAreas + T2] >> 2;
 }
 
+int AIG_EnemyPowerNear( byte NI, int x, int y, int r )
+{
+	int P = 0;
+	for (int i = 0; NI < 8 && i < NSpots[NI]; i++)
+	{
+		if (AIG_Dist( Spots[NI][i].X - x, Spots[NI][i].Y - y ) <= r)
+		{
+			P += Spots[NI][i].Power;
+		}
+	}
+	return P;
+}
+
 static void CollectSpots( byte NI )
 {
 	static short Index[AIG_GRID * AIG_GRID];
@@ -596,7 +609,7 @@ static void UpdateEmbark( City* CT, const AigArmy* Arm, int NA )
 	int NI = CT->NI;
 	HomeUnits[NI] = 0;
 	HomePower[NI] = 0;
-	bool Danger = false;
+	int Fighting = 0;
 	for (int i = 0; i < NA; i++)
 	{
 		int S = Brain[NI].Army[Arm[i].Id].State;
@@ -605,8 +618,10 @@ static void UpdateEmbark( City* CT, const AigArmy* Arm, int NA )
 			HomeUnits[NI] += Arm[i].Units;
 			HomePower[NI] += Arm[i].Power;
 		}
-		Danger = Danger || S == AIG_DEFEND;
+		Fighting += S == AIG_DEFEND ? Arm[i].Units : 0;
 	}
+	//A few raiders do not hold up a large army
+	const bool Danger = Fighting * 4 > HomeUnits[NI];
 	bool Go = Embark[NI];
 	int Need = 60 + ( tmtmt / 1000 > 60 ? 60 : tmtmt / 1000 );
 	if (!Go)
@@ -614,7 +629,7 @@ static void UpdateEmbark( City* CT, const AigArmy* Arm, int NA )
 		Go = HomeUnits[NI] >= Need;
 	}
 	if (HomeUnits[NI] < 15 || Danger || PeaceTimeLeft || OverseasSince[NI] < 0
-		|| AI_Directive[NI][AID_STANCE] == 1)
+		|| AID_Stance( byte( NI ) ) == 1)
 	{
 		Go = false;
 	}
@@ -684,7 +699,7 @@ void AIG_City( City* CT )
 	In.RallyY = RallyY[NI];
 	In.HomeX = CT->CenterX >> 1;
 	In.HomeY = CT->CenterY >> 1;
-	In.Stance = AI_Directive[NI][AID_STANCE];
+	In.Stance = AID_Stance( byte( NI ) );
 	In.TargetNation = AID_PreferredEnemy( byte( NI ) );
 	In.SizeFactor = AID_ArmySizeFactor( byte( NI ) );
 	In.Spots = Spots[NI];
@@ -735,8 +750,10 @@ void AIG_City( City* CT )
 	{
 		LastReport[NI] = tmtmt;
 		Report( CT, Arm, NA );
-		char t[300];
+		char t[400];
 		AIE_Report( CT, t );
+		LogLine( NI, t );
+		AIE_ReportNavy( CT, t );
 		LogLine( NI, t );
 		if (OverseasSince[NI] >= 0 || NF)
 		{
@@ -745,8 +762,9 @@ void AIG_City( City* CT )
 			{
 				Units += Far[i].Units;
 			}
-			sprintf( t, "overseas: nobody in reach on foot %d, embarking %d, ferries wanted %d, landed armies %d with %d units",
-				OverseasSince[NI] >= 0 ? 1 : 0, Embark[NI] ? 1 : 0, AIG_FerriesWanted( CT ), NF, Units );
+			sprintf( t, "overseas: nobody in reach on foot %d, embarking %d, stance %d (adviser %d), ferries wanted %d, landed armies %d with %d units",
+				OverseasSince[NI] >= 0 ? 1 : 0, Embark[NI] ? 1 : 0, AID_Stance( byte( NI ) ), AI_Directive[NI][AID_STANCE],
+				AIG_FerriesWanted( CT ), NF, Units );
 			LogLine( NI, t );
 		}
 	}
@@ -782,7 +800,7 @@ int AIG_FerriesWanted( City* CT )
 	}
 	//The first one early: it takes a while to get to the beach
 	int Want = 1 + HomeUnits[NI] / 90;
-	return Want > 4 ? 4 : Want;
+	return Want > 8 ? 8 : Want;
 }
 
 bool AIG_Embarking( City* CT )

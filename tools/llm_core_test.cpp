@@ -63,7 +63,7 @@ int main()
 	Check( "advise list in the question", Q.find( "\"computer_players_to_advise\":[2,3]" ) != std::string::npos );
 	Check( "resources in the question", Q.find( "\"gold\":45000" ) != std::string::npos );
 	Check( "threat in the question", Q.find( "\"enemy_ships_near_town\":3,\"buildings_lost_recently\":2,\"under_attack\":true" ) != std::string::npos );
-	Check( "prompt: defend first", std::string( LlmCore_SystemPrompt() ).find( "DEFEND FIRST" ) != std::string::npos );
+	Check( "prompt: ships are no reason to stay at home", std::string( LlmCore_SystemPrompt() ).find( "NO reason for stance 1" ) != std::string::npos );
 
 	//--- request body ---
 	std::string R = LlmCore_BuildRequest( "qwen3:14b", "line 1\n\"quoted\"", Q, true, 1000, 0.2 );

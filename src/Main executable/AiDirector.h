@@ -32,6 +32,11 @@ int AID_EnemyNearTown( byte NI );
 bool AID_UnderAttack( byte NI );
 int AID_BuildingsLostRecently( byte NI );
 bool AID_NavalMode( byte NI );
+//Enemy warships at the coast, or a sizeable enemy fleet
+bool AID_NavalThreat( byte NI );
+//The stance directive. "Defend" counts only while there are enemy soldiers
+//near the town: against ships it does not help to stay at home.
+int AID_Stance( byte NI );
 class City;
 int AID_NavalProgramme( City* CT, int NPR );
 

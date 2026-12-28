@@ -238,6 +238,8 @@ angegriffen** (ab 1.42-ai9): Stehen mindestens 8 feindliche Einheiten in
 Stadtnähe oder hat der Computerspieler in den letzten 3000 Spieltakten ein
 Gebäude verloren (auch Minen, auch durch Schiffe), verteidigt er immer,
 gleich welche Haltung gesetzt ist. Diese Regel gilt auch ohne LLM.
+Umgekehrt hält Wert 1 (ab 1.42-ai13) die Armee nur zu Hause, solange mindestens
+8 feindliche Soldaten in Stadtnähe stehen. Schiffe allein sind kein Grund.
 
 **`target` (Nr. 2), Werte 0–7.** 0 = nächstgelegener Feind (Original). 1–7 =
 Nation mit der Nummer Wert − 1 bevorzugen: Armeen suchen zuerst feindliche

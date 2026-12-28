@@ -9,7 +9,8 @@
 //
 //  AIE_Peasants / AIE_Worker   every peasant has a job
 //  AIE_Urgent                  what the war needs first, with everything it
-//                              depends on (market -> port -> ferries)
+//                              depends on: market, port, naval research,
+//                              warships, ferries, towers, a lost town
 //  AIE_Expand                  every idle barracks, stable and town hall gets
 //                              an order; more of them when all are busy
 //
@@ -86,6 +87,8 @@ static int StoreTick[8];
 static word Idle[ULIMIT];               //ticks without an order, per peasant
 static int NextTry[8][2048];
 static int Unemployed[8];               //in the last cycle
+static int CountTowers( City* CT );
+static int MaxTowers( City* CT );
 static int WoodGone[8];                 //workers that found no wood / stone
 static int StoneGone[8];
 static int StoreSearch[8];              //next search for a storehouse place
@@ -421,6 +424,26 @@ static int CostPercent( byte NI, word NIndex )
 	return P;
 }
 
+static int UpgradePercent( int NI, NewUpgrade* U )
+{
+	int P = 0;
+	for (int i = 0; i < 8; i++)
+	{
+		if (!U->Cost[i])
+		{
+			continue;
+		}
+		int Stock = XRESRC( NI, i );
+		if (Stock < U->Cost[i])
+		{
+			return 1000;
+		}
+		int p = int( U->Cost[i] ) * 100 / Stock;
+		P = p > P ? p : P;
+	}
+	return P;
+}
+
 static bool BuiltByPeasants( City* CT, word NIndex )
 {
 	Nation* NT = CT->Nat;
@@ -448,18 +471,28 @@ bool AIE_MayBuild( City* CT, word NIndex )
 	{
 		return true;
 	}
+	//Towers do not compete with the other buildings
+	if (Use == TowerID && CountTowers( CT ) >= MaxTowers( CT ))
+	{
+		return false;
+	}
 	//The more hands, the more sites; houses do not count
 	int Sites = 0;
 	for (int i = 0; i < CT->NConstructions; i++)
 	{
 		OneObject* OB = CT->Construction[i] != 0xFFFF ? Group[CT->Construction[i]] : NULL;
-		if (OB && OB->Serial == CT->ConstructionSN[i] && OB->newMons->Usage != FarmID)
+		if (OB && OB->Serial == CT->ConstructionSN[i] && OB->newMons->Usage != FarmID
+			&& ( OB->newMons->Usage == TowerID ) == ( Use == TowerID ))
 		{
 			Sites++;
 		}
 	}
 	int Max = 1 + CT->UnitAmount[CT->Nat->UID_PEASANT] / 15;
 	Max = Max > 8 ? 8 : Max;
+	if (Use == TowerID)
+	{
+		Max = Max > 3 ? 3 : Max;
+	}
 	return Sites < Max;
 }
 
@@ -753,10 +786,609 @@ static void NewStore( City* CT )
 	StoreSearch[NI] = tmtmt + 1500;
 }
 
+//-------------------------------------------------------------------------//
+//                       Towers, fleet, a lost town                        //
+//-------------------------------------------------------------------------//
+
+//A place for a building near a cell of 128 pixels, also where the enemy is
+//in sight. Leaves no "unusable" marks behind like the original search.
+static bool FindSpot( City* CT, word NIndex, int cx, int cy, int r0, int r1, int* Tests, int* x, int* y )
+{
+	int NI = CT->NI;
+	NewMonster* NM = CT->Nat->Mon[NIndex]->newMons;
+	int Home = GetTopology( CT->CenterX << 7, CT->CenterY << 7 );
+	int MaxX = msx >> 2;
+	int MaxY = msy >> 2;
+	for (int r = r0; r <= r1 && r < RRad; r++)
+	{
+		for (int j = 0; j < Rarr[r].N && *Tests > 0; j++)
+		{
+			int xx = cx + Rarr[r].xi[j];
+			int yy = cy + Rarr[r].yi[j];
+			if (xx < 3 || yy < 3 || xx >= MaxX - 3 || yy >= MaxY - 3)
+			{
+				continue;
+			}
+			word Top = TopRef[xx + xx + ( yy << ( TopSH + 1 ) )];
+			if (Top >= NAreas || ( Home < NAreas && Top != Home && LinksDist[Home * NAreas + Top] >= 0xFFFE ))
+			{
+				continue;
+			}
+			if (NM->Usage == TowerID)
+			{//Towers shoot over their neighbours only at some distance
+				bool Near = false;
+				for (int p = 0; p < NPORTS && !Near; p++)
+				{
+					Near = Norma( PORTSX[p] - xx, PORTSY[p] - yy ) < 5;
+				}
+				if (Near)
+				{
+					continue;
+				}
+			}
+			int px = ( xx << 11 ) + 1024;
+			int py = ( yy << 11 ) + 1024;
+			( *Tests )--;
+			if (CheckCreationAbility( byte( NI ), NM, &px, &py, NULL, 0 ) != -1)
+			{
+				*x = px;
+				*y = py;
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+static int FindTowerType( City* CT )
+{
+	Nation* NT = CT->Nat;
+	for (int u = 0; u < NT->NMon && u < 2048; u++)
+	{
+		GeneralObject* GO = NT->Mon[u];
+		if (GO->newMons->Building && GO->newMons->Usage == TowerID && GO->Enabled && BuiltByPeasants( CT, word( u ) ))
+		{
+			return u;
+		}
+	}
+	return -1;
+}
+
+static int CountTowers( City* CT )
+{
+	int N = 0;
+	for (int u = 0; u < CT->Nat->NMon && u < 2048; u++)
+	{
+		if (CT->UnitAmount[u] && CT->Nat->Mon[u]->newMons->Usage == TowerID)
+		{
+			N += CT->UnitAmount[u];
+		}
+	}
+	return N;
+}
+
+static int MaxTowers( City* CT )
+{
+	int Max = CT->Difficulty ? 2 + NPeasants[CT->NI] / 40 : 3;
+	const int Cap = AID_NavalThreat( byte( CT->NI ) ) || AID_UnderAttack( byte( CT->NI ) ) ? 18 : 10;
+	if (Cap == 18)
+	{
+		Max += 6;
+	}
+	Max = Max > Cap ? Cap : Max;
+	//Every tower costs gold all the time
+	return XRESRC( CT->NI, GoldID ) < 5000 && Max > 4 ? 4 : Max;
+}
+
+//Which building needs a tower most? The original looked only for places
+//without an enemy near, so a town under siege never got one.
+bool AIE_FindTowerPlace( City* CT, word NIndex, int* x, int* y )
+{
+	int NI = CT->NI;
+	EnemyInfo* EIN = GNFO.EINF[NI];
+	NPORTS = 0;
+	int NU = NtNUnits[NI];
+	word* Units = NatList[NI];
+	for (int i = 0; i < NU && NPORTS < 32; i++)
+	{
+		OneObject* OB = Units[i] != 0xFFFF ? Group[Units[i]] : NULL;
+		if (OB && OB->NNUM == NI && !OB->Sdoxlo && OB->newMons->Usage == TowerID)
+		{
+			PORTSX[NPORTS] = OB->RealX >> 11;
+			PORTSY[NPORTS] = OB->RealY >> 11;
+			NPORTS++;
+		}
+	}
+	static const int kAnchors = 4;
+	int AX[kAnchors], AY[kAnchors], AS[kAnchors];
+	for (int k = 0; k < kAnchors; k++)
+	{
+		AS[k] = 0;
+		AX[k] = 0;
+		AY[k] = 0;
+	}
+	for (int i = 0; i < NU; i++)
+	{
+		OneObject* OB = Units[i] != 0xFFFF ? Group[Units[i]] : NULL;
+		if (!OB || OB->NNUM != NI || OB->Sdoxlo || !OB->NewBuilding || !OB->Ready || OB->newMons->Wall)
+		{
+			continue;
+		}
+		int Score;
+		switch (OB->newMons->Usage)
+		{
+		case TowerID:
+		case FieldID:
+			continue;
+		case PortID:
+			Score = 90;
+			break;
+		case MineID:
+			Score = 45;
+			break;
+		case CenterID:
+			Score = 60;
+			break;
+		case FarmID:
+			Score = 12;
+			break;
+		default:
+			Score = 30;
+		}
+		int bx = OB->RealX >> 11;
+		int by = OB->RealY >> 11;
+		//Enemy ships that can shoot at it: the nearest one gives the direction
+		int Near = 26;
+		int sx = 0;
+		int sy = 0;
+		for (int s = 0; EIN && s < EIN->NHSHIPS; s++)
+		{
+			int dx = ( EIN->SHIPS[s].x >> 11 ) - bx;
+			int dy = ( EIN->SHIPS[s].y >> 11 ) - by;
+			int D = Norma( dx, dy );
+			if (D < Near)
+			{
+				Near = D;
+				sx = dx;
+				sy = dy;
+			}
+		}
+		if (Near < 26)
+		{
+			Score += 80;
+		}
+		int Covered = 0;
+		for (int p = 0; p < NPORTS; p++)
+		{
+			if (Norma( PORTSX[p] - bx, PORTSY[p] - by ) < 9)
+			{
+				Covered++;
+			}
+		}
+		Score /= 1 + 2 * Covered;
+		//Nobody can build while soldiers stand at the site
+		if (Score < 10 || AIG_EnemyPowerNear( byte( NI ), bx >> 1, by >> 1, 4 ) > 100)
+		{
+			continue;
+		}
+		if (Near < 26 && Near > 0)
+		{
+			int Step = Near > 8 ? 4 : Near / 2;
+			bx += sx * Step / Near;
+			by += sy * Step / Near;
+		}
+		//The best ones, not all in the same corner
+		int Slot = -1;
+		for (int k = 0; k < kAnchors && Slot < 0; k++)
+		{
+			if (AS[k] && Norma( AX[k] - bx, AY[k] - by ) < 6)
+			{
+				Slot = k;
+			}
+		}
+		if (Slot < 0)
+		{
+			Slot = 0;
+			for (int k = 1; k < kAnchors; k++)
+			{
+				Slot = AS[k] < AS[Slot] ? k : Slot;
+			}
+		}
+		if (Score > AS[Slot])
+		{
+			AS[Slot] = Score;
+			AX[Slot] = bx;
+			AY[Slot] = by;
+		}
+	}
+	for (int n = 0; n < kAnchors; n++)
+	{
+		int Best = 0;
+		for (int k = 1; k < kAnchors; k++)
+		{
+			Best = AS[k] > AS[Best] ? k : Best;
+		}
+		if (!AS[Best])
+		{
+			break;
+		}
+		AS[Best] = 0;
+		int Tests = 60;
+		if (FindSpot( CT, NIndex, AX[Best], AY[Best], 0, 9, &Tests, x, y ))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+static void Towers( City* CT )
+{
+	int NI = CT->NI;
+	if (CannonState == 1 || CT->Difficulty == 0)
+	{
+		return;
+	}
+	const bool Danger = AID_NavalThreat( byte( NI ) ) || AID_UnderAttack( byte( NI ) );
+	if (NPeasants[NI] >= ( Danger ? 20 : 60 ) && !( ( ( tmtmt >> 3 ) + NI ) & 7 ))
+	{
+		int U = FindTowerType( CT );
+		if (U >= 0 && CostPercent( byte( NI ), word( U ) ) <= ( Danger ? 60 : 20 ))
+		{
+			CT->BuildNow( word( U ) );
+		}
+	}
+	//A new tower fires once in a while, a fully upgraded one all the time.
+	//Every tower has to be upgraded by itself.
+	int Orders = 0;
+	int NU = NtNUnits[NI];
+	word* Units = NatList[NI];
+	for (int i = 0; i < NU && Orders < 2; i++)
+	{
+		OneObject* OB = Units[i] != 0xFFFF ? Group[Units[i]] : NULL;
+		if (!OB || OB->NNUM != NI || OB->Sdoxlo || !OB->Ready || OB->LocalOrder || OB->EnemyID != 0xFFFF
+			|| OB->newMons->Usage != TowerID)
+		{
+			continue;
+		}
+		GeneralObject* GO = OB->Ref.General;
+		for (int k = 0; k < GO->NUpgrades; k++)
+		{
+			word up = GO->Upg[k];
+			NewUpgrade* U = CT->Nat->UPGRADE[up];
+			if (U->Individual && U->Enabled && U->Level == OB->SingleUpgLevel
+				&& UpgradePercent( NI, U ) <= ( Danger ? 40 : 10 ))
+			{
+				OB->PerformUpgrade( up, OB->Index );
+				Orders++;
+				break;
+			}
+		}
+	}
+}
+
+static bool Warship( NewMonster* NM )
+{
+	return NM->LockType && !NM->Transport && NM->Usage != FisherID && GetShipForce( NM->Usage ) > 0;
+}
+
+//What an upgrade does for the fleet: new ships 100, faster building 90
+static int NavalValue( Nation* NT, NewUpgrade* U )
+{
+	if (( U->CtgUpgrade != 11 && U->CtgUpgrade != 5 ) || ( U->CtgUpgrade == 5 && U->UnitType == 1 ))
+	{
+		return 0;
+	}
+	int N = U->UnitGroup ? U->NUnits : 1;
+	for (int i = 0; i < N; i++)
+	{
+		int u = U->UnitGroup ? U->UnitGroup[i] : U->UnitValue;
+		if (u >= 0 && u < NT->NMon && Warship( NT->Mon[u]->newMons ))
+		{
+			return U->CtgUpgrade == 11 ? 100 : 90;
+		}
+	}
+	return 0;
+}
+
+//Frigates and ships of the line have to be invented first (academy, port).
+//The scripts leave that to chance.
+static void NavalResearch( City* CT )
+{
+	int NI = CT->NI;
+	Nation* NT = CT->Nat;
+	for (int b = 0; b < NT->NMon && b < 2048; b++)
+	{
+		GeneralObject* GO = NT->Mon[b];
+		if (!GO->newMons->Building || !GO->NUpgrades)
+		{
+			continue;
+		}
+		int Best = -1;
+		int BestValue = 0;
+		bool Wanted = false;
+		for (int k = 0; k < GO->NUpgrades; k++)
+		{
+			NewUpgrade* U = NT->UPGRADE[GO->Upg[k]];
+			if (U->Done || U->IsDoing || U->Individual || U->StageUp || U->ManualDisable)
+			{
+				continue;
+			}
+			int V = NavalValue( NT, U );
+			Wanted = Wanted || V;
+			int P = V && U->Enabled ? UpgradePercent( NI, U ) : 1000;
+			if (P <= 80 && V * 2 - P > BestValue)
+			{
+				BestValue = V * 2 - P;
+				Best = GO->Upg[k];
+			}
+		}
+		if (Wanted && !CT->UnitAmount[b] && GO->newMons->Usage != PortID && GO->newMons->Usage != TowerID)
+		{//An academy first
+			Require( CT, word( b ), 1 );
+			continue;
+		}
+		if (Best < 0 || !CT->UnBusyAmount[b])
+		{
+			continue;
+		}
+		OneObject* OB = CT->Producer[b] != 0xFFFF ? Group[CT->Producer[b]] : NULL;
+		if (OB && OB->NNUM == NI && OB->NIndex == b && !OB->Sdoxlo && OB->Ready && !OB->LocalOrder)
+		{
+			OB->PerformUpgrade( word( Best ), OB->Index );
+			if (OB->LocalOrder)
+			{
+				char t[160];
+				_snprintf( t, sizeof( t ) - 1, "naval research: %s", NT->UPGRADE[Best]->Name ? NT->UPGRADE[Best]->Name : "?" );
+				t[sizeof( t ) - 1] = 0;
+				AIG_Note( byte( NI ), t );
+			}
+		}
+	}
+}
+
+int AIE_FleetForce( City* CT )
+{
+	int F = 0;
+	for (int u = 0; u < CT->Nat->NMon && u < 2048; u++)
+	{
+		if (CT->UnitAmount[u] && Warship( CT->Nat->Mon[u]->newMons ))
+		{
+			F += CT->UnitAmount[u] * GetShipForce( CT->Nat->Mon[u]->newMons->Usage );
+		}
+	}
+	return F;
+}
+
+static int EnemyFleet( int NI )
+{
+	return GNFO.EINF[NI] ? GNFO.EINF[NI]->ShipsForce : 0;
+}
+
+bool AIE_SeaTooDangerous( City* CT )
+{
+	return EnemyFleet( CT->NI ) > 2 * AIE_FleetForce( CT ) + 10;
+}
+
+//The warship this port shall build now, or -1
+static int ChooseWarship( City* CT, word Port )
+{
+	Nation* NT = CT->Nat;
+	int NI = CT->NI;
+	int Galleys = 0;
+	int Others = 0;
+	for (int u = 0; u < NT->NMon && u < 2048; u++)
+	{
+		if (Warship( NT->Mon[u]->newMons ))
+		{
+			( NT->Mon[u]->newMons->Usage == GaleraID ? Galleys : Others ) += CT->UnitAmount[u];
+		}
+	}
+	int Best = -1;
+	int BestScore = 0;
+	for (int k = 0; k < NT->PACount[Port]; k++)
+	{
+		word u = NT->PAble[Port][k];
+		GeneralObject* GO = NT->Mon[u];
+		if (!GO->Enabled || !Warship( GO->newMons ) || CostPercent( byte( NI ), u ) > ( AID_NavalThreat( byte( NI ) ) ? 70 : 40 ))
+		{
+			continue;
+		}
+		if (GO->newMons->Usage == LinkorID && ( CT->UnitAmount[u] >= 4 || XRESRC( NI, GoldID ) < 60000 ))
+		{//Her crew wants a lot of gold, all the time
+			continue;
+		}
+		//Force for the time in the dock. Galleys only shell the coast, they do
+		//not sail with the fleet: a few are enough.
+		int Score = GetShipForce( GO->newMons->Usage ) * 100000 / ( GO->MoreCharacter->ProduceStages + 2500 );
+		if (GO->newMons->Usage == GaleraID && Galleys >= 3 && Galleys > Others / 2)
+		{
+			Score = 1;
+		}
+		if (Score > BestScore)
+		{
+			BestScore = Score;
+			Best = u;
+		}
+	}
+	return Best;
+}
+
+//Orders for all idle ports: warships and, if the army has to cross the sea,
+//ferries. Before, ferries always came first: one port was busy with them for
+//good while enemy ships sank one after the other.
+static void Shipyards( City* CT, int Ferry, int WantFerries )
+{
+	int NI = CT->NI;
+	CT->AI_WATER_BATTLE = 1;
+	const int Enemy = EnemyFleet( NI );
+	int Own = AIE_FleetForce( CT );
+	int Have = Ferry >= 0 ? CT->UnitAmount[Ferry] : 0;
+	int NU = NtNUnits[NI];
+	word* Units = NatList[NI];
+	for (int i = 0; i < NU; i++)
+	{//What is in the docks already
+		OneObject* OB = Units[i] != 0xFFFF ? Group[Units[i]] : NULL;
+		if (!OB || OB->NNUM != NI || OB->Sdoxlo || OB->newMons->Usage != PortID || !OB->LocalOrder)
+		{
+			continue;
+		}
+		if (Ferry >= 0 && OB->CheckAbility( word( Ferry ), true ) > 0)
+		{
+			Have++;
+		}
+		else
+		{
+			Own += 5;
+		}
+	}
+	int WantForce = 15 + Enemy * 3 / 2;
+	const int Limit = CT->Difficulty ? 60 + 30 * CT->Difficulty : 0;
+	WantForce = WantForce > Limit ? Limit : WantForce;
+	if (WantForce < 40 && XRESRC( NI, TreeID ) > 40000 && XRESRC( NI, GoldID ) > 40000)
+	{
+		WantForce = Limit < 40 ? Limit : 40;
+	}
+	const bool Blockade = AID_NavalThreat( byte( NI ) ) && Own < Enemy;
+	for (int i = 0; i < NU; i++)
+	{
+		OneObject* OB = Units[i] != 0xFFFF ? Group[Units[i]] : NULL;
+		if (!OB || OB->NNUM != NI || OB->Sdoxlo || OB->newMons->Usage != PortID || !OB->Ready || OB->LocalOrder)
+		{
+			continue;
+		}
+		int Ship = Own < WantForce ? ChooseWarship( CT, OB->NIndex ) : -1;
+		//Two ferries, then escorts, then the other ferries
+		bool Ferries = Ferry >= 0 && CT->Nat->Mon[Ferry]->Enabled && Have < WantFerries;
+		if (Ferries && Ship >= 0 && ( Blockade || ( Have >= 2 && Own < 15 ) ))
+		{
+			Ferries = false;
+		}
+		if (Ferries)
+		{
+			OB->Produce( word( Ferry ) );
+			Have += OB->LocalOrder ? 1 : 0;
+		}
+		else if (Ship >= 0)
+		{
+			OB->Produce( word( Ship ) );
+			Own += OB->LocalOrder ? GetShipForce( CT->Nat->Mon[Ship]->newMons->Usage ) : 0;
+		}
+	}
+}
+
+//No town hall any more, and the last peasants sit in a mine or have no
+//orders: get them out and start again, with a full treasury if there is one.
+static void Rescue( City* CT )
+{
+	int NI = CT->NI;
+	Nation* NT = CT->Nat;
+	if (!NPeasants[NI])
+	{
+		return;
+	}
+	int Town = -1;
+	bool Site = false;
+	for (int u = 0; u < NT->NMon && u < 2048; u++)
+	{
+		if (NT->Mon[u]->newMons->Building && NT->Mon[u]->newMons->Usage == CenterID)
+		{
+			if (CT->ReadyAmount[u])
+			{
+				return;
+			}
+			Site = Site || CT->UnitAmount[u];
+			if (Town < 0 && NT->Mon[u]->Enabled && BuiltByPeasants( CT, word( u ) ))
+			{
+				Town = u;
+			}
+		}
+	}
+	if (!Site && ( Town < 0 || CostPercent( byte( NI ), word( Town ) ) > 100 ))
+	{
+		return;
+	}
+	OneObject* Free = NULL;
+	OneObject* Mine = NULL;
+	int Hands = 0;
+	int NU = NtNUnits[NI];
+	word* Units = NatList[NI];
+	for (int i = 0; i < NU; i++)
+	{
+		OneObject* OB = Units[i] != 0xFFFF ? Group[Units[i]] : NULL;
+		if (!OB || OB->NNUM != NI || OB->Sdoxlo)
+		{
+			continue;
+		}
+		if (OB->newMons->Peasant)
+		{
+			if (!OB->UnlimitedMotion)
+			{
+				OB->DoNotCall = false;
+				Free = OB;
+			}
+			Hands++;
+		}
+		else if (OB->newMons->Usage == MineID && OB->NInside && !OB->LocalOrder)
+		{
+			for (int k = 0; k < OB->NInside && !Mine; k++)
+			{
+				OneObject* Man = Group[OB->Inside[k]];
+				Mine = Man && Man->NIndex == NT->UID_PEASANT ? OB : NULL;
+			}
+		}
+	}
+	if (Hands < 10 && Mine)
+	{
+		Mine->LeaveMine( NT->UID_PEASANT );
+	}
+	if (Site || !Free || NextTry[NI][Town] > tmtmt)
+	{
+		return;
+	}
+	int x, y;
+	int Tests = 80;
+	if (FindSpot( CT, word( Town ), Free->RealX >> 11, Free->RealY >> 11, 2, 20, &Tests, &x, &y ))
+	{
+		int IDX = SmartCreationUnit( byte( NI ), Town, x, y );
+		if (IDX >= 0)
+		{
+			CT->AddConstruction( Group[IDX] );
+			CT->UnitAmount[Town]++;
+			AIG_Note( byte( NI ), "the town is lost: the last peasants build a new one" );
+			return;
+		}
+	}
+	NextTry[NI][Town] = tmtmt + kRetryTicks;
+}
+
 void AIE_Urgent( City* CT )
 {
 	int NI = CT->NI;
+	if (CT->Difficulty)
+	{
+		Rescue( CT );
+	}
 	NewStore( CT );
+	Towers( CT );
+	if (NPeasants[NI] >= 60)
+	{//Without a market one empty stock stops everything
+		Nation* NT = CT->Nat;
+		int Market = -1;
+		bool Have = false;
+		for (int u = 0; u < NT->NMon && u < 2048; u++)
+		{
+			if (NT->Mon[u]->newMons->Building && NT->Mon[u]->newMons->Rinok)
+			{
+				Have = Have || CT->UnitAmount[u];
+				Market = BuiltByPeasants( CT, word( u ) ) ? u : Market;
+			}
+		}
+		if (!Have && Market >= 0)
+		{
+			Require( CT, word( Market ), 0 );
+		}
+	}
 	const bool Overseas = AIG_Overseas( byte( NI ) );
 	if (!Overseas && !AID_NavalMode( byte( NI ) ))
 	{
@@ -775,47 +1407,19 @@ void AIE_Urgent( City* CT )
 	{
 		return;
 	}
-	if (!Overseas)
-	{
-		return;
-	}
-	//Nobody can be reached on foot: ferries for the army, and a second port
+	//Ferries need the same buildings as warships: blacksmith, artillery depot
 	int Ferry = FindUnit( CT, false, true );
-	if (Ferry < 0)
-	{
-		return;
-	}
-	if (!CT->Nat->Mon[Ferry]->Enabled)
+	if (Ferry >= 0 && !CT->Nat->Mon[Ferry]->Enabled && CT->UnitAmount[Ferry] == 0)
 	{
 		Require( CT, word( Ferry ), 0 );
-		return;
 	}
-	int Want = AIG_FerriesWanted( CT );
-	int Have = CT->UnitAmount[Ferry];
-	int NU = NtNUnits[NI];
-	word* Units = NatList[NI];
-	for (int i = 0; i < NU; i++)
-	{//Ferries in production
-		OneObject* OB = Units[i] != 0xFFFF ? Group[Units[i]] : NULL;
-		if (OB && OB->NNUM == NI && !OB->Sdoxlo && OB->newMons->Usage == PortID && OB->LocalOrder
-			&& OB->CheckAbility( word( Ferry ), true ) > 0)
-		{
-			Have++;
-		}
-	}
-	for (int i = 0; i < NU && Have < Want; i++)
+	if (CT->Difficulty && NPeasants[NI] >= 40)
 	{
-		OneObject* OB = Units[i] != 0xFFFF ? Group[Units[i]] : NULL;
-		if (OB && OB->NNUM == NI && !OB->Sdoxlo && OB->newMons->Usage == PortID && OB->Ready && !OB->LocalOrder)
-		{
-			OB->Produce( word( Ferry ) );
-			if (OB->LocalOrder)
-			{
-				Have++;
-			}
-		}
+		NavalResearch( CT );
 	}
-	if (CT->UnitAmount[Port] < 2 && NPeasants[NI] > 50 && CostPercent( byte( NI ), word( Port ) ) <= 40)
+	Shipyards( CT, Ferry, Overseas ? AIG_FerriesWanted( CT ) : 0 );
+	const int Ports = NPeasants[NI] > 150 && CT->Difficulty ? 3 : ( NPeasants[NI] > 50 ? 2 : 1 );
+	if (CT->UnitAmount[Port] < Ports && CostPercent( byte( NI ), word( Port ) ) <= 40)
 	{
 		CT->BuildNow( word( Port ) );
 	}
@@ -1008,4 +1612,37 @@ void AIE_Report( City* CT, char* Text )
 		NPeasants[NI], Unemployed[NI], int( CT->NConstructions ), NProducers[NI], NIdleProducers[NI],
 		int( CT->Nat->NGidot ), int( CT->Nat->NFarms ),
 		XRESRC( NI, FoodID ), XRESRC( NI, TreeID ), XRESRC( NI, StoneID ), XRESRC( NI, GoldID ), XRESRC( NI, IronID ), XRESRC( NI, CoalID ) );
+}
+
+void AIE_ReportNavy( City* CT, char* Text )
+{
+	int NI = CT->NI;
+	Nation* NT = CT->Nat;
+	int Ports = 0;
+	int Ferries = 0;
+	int Ships[5] = { 0, 0, 0, 0, 0 }; //frigates, of the line, galleys, yachts, xebecs
+	for (int u = 0; u < NT->NMon && u < 2048; u++)
+	{
+		NewMonster* NM = NT->Mon[u]->newMons;
+		int N = CT->UnitAmount[u];
+		if (NM->Building)
+		{
+			Ports += NM->Usage == PortID ? N : 0;
+		}
+		else if (NM->LockType)
+		{
+			Ferries += NM->Transport ? N : 0;
+			switch (NM->Usage)
+			{
+			case FregatID: Ships[0] += N; break;
+			case LinkorID: Ships[1] += N; break;
+			case GaleraID: Ships[2] += N; break;
+			case IaxtaID: Ships[3] += N; break;
+			case ShebekaID: Ships[4] += N; break;
+			}
+		}
+	}
+	sprintf( Text, "navy: %d ports, %d frigates, %d ships of the line, %d galleys, %d yachts, %d xebecs, %d ferries; force %d, enemy %d; coast threatened %d; towers %d of %d",
+		Ports, Ships[0], Ships[1], Ships[2], Ships[3], Ships[4], Ferries, AIE_FleetForce( CT ), EnemyFleet( NI ),
+		AID_NavalThreat( byte( NI ) ) ? 1 : 0, CountTowers( CT ), MaxTowers( CT ) );
 }

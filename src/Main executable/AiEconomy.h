@@ -21,6 +21,12 @@ bool AIE_MayBuild( City* CT, word NIndex );
 void AIE_BuildFailed( City* CT, word NIndex );
 //A place for a port: exact position. Searches on with every call.
 bool AIE_FindPortPlace( City* CT, word NIndex, int* x, int* y );
+//A place for a tower: at the building that needs one most
+bool AIE_FindTowerPlace( City* CT, word NIndex, int* x, int* y );
+//Fighting force of the own warships, as GetShipForce counts it
+int AIE_FleetForce( City* CT );
+//Too many enemy warships about for a crossing?
+bool AIE_SeaTooDangerous( City* CT );
 //More houses are needed soon
 bool AIE_NeedFarm( City* CT );
 
@@ -31,5 +37,6 @@ void AIE_Expand( City* CT );
 
 //One line for ai_general.log
 void AIE_Report( City* CT, char* Text );
+void AIE_ReportNavy( City* CT, char* Text );
 
 #endif

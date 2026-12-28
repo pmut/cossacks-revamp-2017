@@ -60,7 +60,25 @@ Ist kein Gegner zu Fuß erreichbar, bereitet der General eine Landung vor:
 5. Die Gelandeten sammeln sich kurz und nehmen sich dann ein Ziel nach dem
    anderen vor. Die Fähren holen die nächsten.
 
-Wird die eigene Stadt angegriffen, unterbricht er die Einschiffung.
+Wird die eigene Stadt ernsthaft angegriffen, unterbricht er die Einschiffung.
+Ist die feindliche Flotte weit überlegen, warten beladene Fähren eine Weile
+auf die eigenen Kriegsschiffe.
+
+## Türme und Flotte (ab 1.42-ai13)
+
+- **Türme:** Er baut sie dort, wo sie am nötigsten sind: an Hafen, Rathaus und
+  Minen, zuerst auf der Seite, vor der feindliche Schiffe liegen. Bei Gefahr
+  bis zu 18, sonst bis zu 10. Jeder Turm wird danach auf schnelleres Feuer
+  ausgebaut.
+- **Forschung:** Fregatten, Linienschiffe und schnellerer Schiffbau werden
+  gezielt erforscht, sobald ein Hafen steht.
+- **Schiffe:** Freie Häfen bauen zuerst zwei Fähren, dann Kriegsschiffe, dann
+  weitere Fähren. Wird die Küste blockiert, kommen Kriegsschiffe zuerst. Die
+  Flotte wächst mit der des Gegners.
+- **Neuanfang:** Ist das letzte Rathaus verloren, verlassen die Bauern die Mine
+  und bauen ein neues.
+
+Auf „Leicht“ gilt das nicht; dort bleibt es bei der einfacheren Küstenabwehr.
 
 ## Wirtschaft: alles gleichzeitig (ab 1.42-ai12)
 
@@ -82,7 +100,8 @@ Auf „Leicht“ entfällt der Ausbau der Ausbildung.
 
 Ist der KI-Berater eingeschaltet, sind seine vier Werte Wünsche: bevorzugter
 Gegner, zu Hause bleiben, früher angreifen, größere Armeen. Zu einem
-aussichtslosen Angriff kann das Modell den General nicht zwingen.
+aussichtslosen Angriff kann das Modell den General nicht zwingen. „Zu Hause
+bleiben“ gilt nur, solange feindliche Soldaten bei der Stadt stehen.
 
 ## Protokoll
 
@@ -96,7 +115,8 @@ Spielordner:
 
 In Klammern steht die Stärke, danach der Ort in Kartenfeldern zu 256 Pixeln.
 Alle 1500 Takte folgt eine Übersicht mit Truppen, Mix und Wirtschaft (Bauern
-ohne Arbeit, Baustellen, untätige Kasernen, Vorräte). Die Datei darf
+ohne Arbeit, Baustellen, untätige Kasernen, Vorräte) und Flotte (`navy:`,
+Schiffe, Forschung, Türme). Die Datei darf
 jederzeit gelöscht werden.
 
 ## Alte und neue Logik vergleichen
@@ -113,5 +133,5 @@ beide in derselben Partie. Gilt nur im Einzelspieler.
 ## Grenzen
 
 - Fähren fahren ohne Geleitschutz. Kriegsschiffe folgen der alten Logik.
-- Was gebaut und erforscht wird, bestimmen weiter die Volk-Skripte.
+- Was sonst gebaut und erforscht wird, bestimmen weiter die Volk-Skripte.
 - Nach dem Laden eines Spielstands sammeln sich alle Armeen zuerst neu.

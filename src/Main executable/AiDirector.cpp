@@ -219,7 +219,10 @@ static int AID_CountBuildings( byte NI )
 			continue;
 		}
 		OneObject* OB = Group[MID];
-		if (OB && OB->NNUM == NI && OB->NewBuilding && OB->Ready && !OB->Sdoxlo)
+		//Not OB->Ready: that is false during research, and every upgrade
+		//counted as a lost building ("under attack")
+		if (OB && OB->NNUM == NI && OB->NewBuilding && !OB->Sdoxlo
+			&& OB->Stage >= OB->Ref.General->MoreCharacter->ProduceStages)
 		{
 			Count++;
 		}
@@ -293,22 +296,29 @@ static void AID_UpdateThreat( byte NI )
 	}
 }
 
-bool AID_NavalMode( byte NI )
+bool AID_NavalThreat( byte NI )
 {
 	if (NI > 6)
 	{
 		return false;
 	}
-	if (AID_NavalTick[NI] >= 0)
-	{
-		return true;
-	}
-	if (AIG_Overseas( NI ))
-	{//Every way to the enemy goes over water
-		return true;
-	}
 	EnemyInfo* EIN = GNFO.EINF[NI];
-	return EIN && EIN->ShipsForce >= kAID_EnemyFleet;
+	return AID_NavalTick[NI] >= 0 || ( EIN && EIN->ShipsForce >= kAID_EnemyFleet );
+}
+
+bool AID_NavalMode( byte NI )
+{//Also when every way to the enemy goes over water
+	return NI <= 6 && ( AID_NavalThreat( NI ) || AIG_Overseas( NI ) );
+}
+
+int AID_Stance( byte NI )
+{
+	if (NI > 6)
+	{
+		return 0;
+	}
+	int S = AI_Directive[NI][AID_STANCE];
+	return S == 1 && AID_EnemyNearTown( NI ) < kAID_NearUnits ? 0 : S;
 }
 
 //Adds a project to the city's wish list unless it is there already
@@ -369,8 +379,9 @@ int AID_NavalProgramme( City* CT, int NPR )
 	}
 
 	//Only because the enemy lives on another island, or is the coast attacked?
-	EnemyInfo* EIN = GNFO.EINF[NI];
-	const bool AtSea = AID_NavalTick[NI] >= 0 || ( EIN && EIN->ShipsForce >= kAID_EnemyFleet );
+	const bool AtSea = AID_NavalThreat( NI );
+	//Ports, ships and towers of the general's nations: AIE_Urgent
+	const bool Economy = AIG_Active( NI ) && CT->Difficulty;
 
 	//1. A port, first of all, and a second one later
 	//(for the general's nations AIE_Urgent does it)
@@ -386,7 +397,7 @@ int AID_NavalProgramme( City* CT, int NPR )
 	if (PortUID >= 0 && CT->UnitAmount[PortUID] > 0)
 	{
 		//2. Warships from the port
-		for (int k = 0; k < NT->PACount[PortUID]; k++)
+		for (int k = 0; k < NT->PACount[PortUID] && !Economy; k++)
 		{
 			word u = NT->PAble[PortUID][k];
 			NewMonster* NM = NT->Mon[u]->newMons;
@@ -420,7 +431,7 @@ int AID_NavalProgramme( City* CT, int NPR )
 	//4. Towers and artillery against landings and ships
 	if (CannonState != 1 && AtSea)
 	{
-		if (TowerUID >= 0 && CT->UnitAmount[TowerUID] < 10 && !CT->PresentProject)
+		if (TowerUID >= 0 && !Economy && CT->UnitAmount[TowerUID] < 10 && !CT->PresentProject)
 		{
 			word prid = CT->PRPIndex[TowerUID];
 			if (prid != 0xFFFF && CT->Prop[prid].Percent <= 60)
