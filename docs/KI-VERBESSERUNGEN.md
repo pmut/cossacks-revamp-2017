@@ -1,13 +1,16 @@
-# Bessere Computergegner und -verbündete
+# Technische Änderungen
 
-Dieser Fork ändert an *Cossacks: Back to War 1.42* (cossacks-revamp-2017) nur
-eines: das Verhalten der Computerspieler. Grafik, Netzwerk, Regeln und Bedienung
-sind unverändert.
+Für Spieler gibt es das [Handbuch](HANDBUCH.md). Hier geht es um Ursachen und
+Aufbau.
+
+Dieser Fork ändert an *Cossacks: Back to War 1.42* (cossacks-revamp-2017) vor
+allem das Verhalten der Computerspieler. Neu in der Bedienung sind das
+Bündnis-Fenster, die Seite für den LLM-Berater und Tausenderpunkte in der
+Rohstoffleiste. Grafik und Netzwerk sind unverändert.
 
 > **Stand:** Der Spielcode wird bei jedem Push von GitHub Actions gebaut,
-> ist aber **noch kaum im Spiel getestet**. Die Verarbeitung der
-> Modellantworten ist mit Testfällen geprüft, die Verbindung zu echten
-> Modellen noch nicht. Schwellenwerte sind Schätzungen.
+> und in einzelnen echten Partien ausprobiert, meist auf Inselkarten mit
+> `qwen3:14b` über Ollama. Schwellenwerte sind Schätzungen.
 
 ## Warum
 

@@ -8,8 +8,8 @@ Der General arbeitet **ohne LLM**. Missionen und Kampagnen behalten die alte
 Logik.
 
 > **Stand:** Die Entscheidungen sind mit nachgestellten Gefechten geprüft
-> (`tools/general_core_test.cpp`, läuft bei jedem Build). Im Spiel ist er noch
-> nicht erprobt.
+> (`tools/general_core_test.cpp`, läuft bei jedem Build) und in einzelnen echten
+> Partien ausprobiert. Einstieg für Spieler: [Handbuch](HANDBUCH.md).
 
 ## Was er tut
 

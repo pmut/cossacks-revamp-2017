@@ -38,21 +38,21 @@ Einstellungen.
 
 Die gepatchte `dmcr.exe` löschen und `dmcr-original.exe` wieder in `dmcr.exe`
 umbenennen. Falls die LLM-Anbindung benutzt wurde, zusätzlich im Spielordner
-die Dateien `llm_adviser.cfg` und `llm_adviser.log` löschen.
+die Dateien `llm_adviser.cfg` und `llm_adviser.log` löschen. Auch
+`ai_general.log` und `ai_general.cfg` werden nicht mehr gebraucht.
 `llm_adviser.cfg` enthält einen eventuell eingegebenen API-Key.
 
 ## Was sich nach dem Patch ändert
 
 Ohne weitere Einrichtung, auf Zufallskarten:
 
-- Fehlerkorrekturen in der Armee- und Überfalllogik der Computerspieler.
-- Computerspieler handeln am Markt und geben Überschuss an Verbündete ab.
-- Reiche Computerspieler bauen mehr Kasernen, Ställe und Truppen.
+- Die Computerspieler führen gemischte Armeen, landen, belagern, fliehen und
+  greifen in Wellen an.
+- Mit der Taste `L` lassen sich im Spiel Bündnisse schließen.
 
-Computerspieler auf „Leicht“ bekommen ohne LLM nur die Fehlerkorrekturen und
-das Teilen mit Verbündeten; mit eingeschaltetem LLM-Berater werden auch sie
-beraten. Missionen und Kampagnen bekommen nur die Fehlerkorrekturen.
-Einzelheiten: [KI-VERBESSERUNGEN.md](KI-VERBESSERUNGEN.md).
+Auf „Leicht“ fällt das schwächer aus. Missionen und Kampagnen bekommen nur die
+Fehlerkorrekturen. Was das fürs Spielen heißt, steht im
+[Handbuch](HANDBUCH.md).
 
 Die LLM-Anbindung ist zusätzlich und freiwillig. Sie ist aus, bis sie im
 Spiel unter **Options → AI Adviser (LLM)…** eingeschaltet wird.
