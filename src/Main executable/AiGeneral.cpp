@@ -173,6 +173,7 @@ void AIG_Reset( byte NI )
 	memset( AtFront[NI], 0, sizeof( AtFront[NI] ) );
 	memset( BadUntil[NI], 0, sizeof( BadUntil[NI] ) );
 	AIG_ResetFerries( NI );
+	AIG_ResetShips();
 	AIE_Reset( NI );
 	AIO_Reset( NI );
 	ReadConfig();
@@ -1325,14 +1326,36 @@ int AIG_FleetGoal( City* CT, Brigade* BR )
 			}
 		}
 	}
-	for (int i = 0; i < NCost; i++)
+	int Beach = -1;
+	for (int i = 0; i < NCost && Beach < 0; i++)
 	{
 		if (( COSTPL[i].xc >> 4 ) == bx && ( COSTPL[i].yc >> 4 ) == by)
 		{
-			return WaterArea( COSTPL[i].xw >> 2, COSTPL[i].yw >> 2 );
+			Beach = WaterArea( COSTPL[i].xw >> 2, COSTPL[i].yw >> 2 );
 		}
 	}
-	return WaterArea( bx << 2, by << 2 );
+	if (Beach < 0)
+	{
+		Beach = WaterArea( bx << 2, by << 2 );
+	}
+	if (Beach < 0)
+	{
+		return -1;
+	}
+	//Near the beach, but not in front of it: the ferries need the room
+	int Best = Beach;
+	int BestD = 1000;
+	for (int a = 0; a < GTOP[1].NAreas; a++)
+	{
+		int D = AIG_Dist( ( GTOP[1].TopMap[a].x >> 2 ) - bx, ( GTOP[1].TopMap[a].y >> 2 ) - by );
+		D = D > 8 ? D - 8 : ( 8 - D ) * 2;
+		if (D < BestD && D <= 8 && ( a == Beach || GTOP[1].MotionLinks[Beach * GTOP[1].NAreas + a] < 0xFFFE ))
+		{
+			BestD = D;
+			Best = a;
+		}
+	}
+	return Best;
 }
 
 void AIG_SortUnits( City* CT )

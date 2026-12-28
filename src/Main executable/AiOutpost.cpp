@@ -7,9 +7,10 @@
 //for the general (AiGeneral.cpp):
 //
 //  planned   the general has chosen a place, the army marches or sails there
-//  held      soldiers are there: peasants come and build a tower, barracks,
-//            more towers, a stable ... New soldiers gather at the base.
-//  ready     a tower and a barracks stand: the attacks start from here
+//  held      somebody is there: peasants build a tower and at the same time
+//            a stable, then more towers, and the slow barracks after them.
+//            Nobody waits for ferries that are late. New soldiers gather here.
+//  ready     a tower and a stable or barracks stand: the attacks start here
 //
 //When there is nothing left to take around, the base moves on. When it is
 //lost, the general remembers how strong the enemy was and tries again later,
@@ -52,10 +53,11 @@ int GetTopology( int x, int y );
 static const int kArea = 13;            //cells around the base that belong to it
 static const int kPioneers = 20;
 static const int kMinHome = 40;         //peasants that stay at home
-static const int kHoldPower = 180;      //soldiers needed before anybody builds
+static const int kHoldPower = 180;      //soldiers of a base that can be left alone
+static const int kFootPower = 60;       //a handful is enough to begin
 static const int kLostTicks = 900;      //nobody there for this long = lost
 static const int kMarchTicks = 12000;   //nobody got there in this time = given up
-static const int kSiteTicks = 128;      //pause between two attempts to find a place
+static const int kSiteTicks = 64;       //pause between two attempts to find a place
 
 enum { BASE_NONE = 0, BASE_PLANNED, BASE_HELD };
 
@@ -75,6 +77,7 @@ struct AioBase
 	int Seen;                           //enemy strength in the last fight
 	//What stands there
 	int Towers, Foot, Horse, Guns, Sites, Trained;
+	const char* Why;                    //why nothing new is being built
 	word Men[kPioneers], MenSN[kPioneers];
 };
 static AioBase Base[8];
@@ -105,6 +108,7 @@ void AIO_Plan( City* CT, int x, int y, bool Sea, int bx, int by )
 	B->NextSite = 0;
 	B->Tries = 0;
 	B->Seen = 0;
+	B->Why = NULL;
 	B->Towers = B->Foot = B->Horse = B->Guns = B->Sites = B->Trained = 0;
 	char t[120];
 	sprintf( t, "base: planned at %d,%d, %s", x, y, Sea ? "over the sea" : "on land" );
@@ -137,6 +141,12 @@ bool AIO_Sea( byte NI )
 bool AIO_Held( byte NI )
 {
 	return NI < 7 && Base[NI].State == BASE_HELD;
+}
+
+//A stable or barracks stands there and can train soldiers
+bool AIO_Trains( byte NI )
+{
+	return AIO_Held( NI ) && Base[NI].Trained > 0;
 }
 
 bool AIO_Ready( byte NI )
@@ -317,8 +327,8 @@ static bool Builds( OneObject* OB )
 static int NextKind( const AioBase* B, int n )
 {
 	static const struct { signed char Kind, Have; } Plan[] = {
-		{ AIE_TOWER, 1 }, { AIE_FOOT, 1 }, { AIE_TOWER, 2 }, { AIE_HORSE, 1 },
-		{ AIE_TOWER, 4 }, { AIE_FOOT, 2 }, { AIE_GUNS, 1 }, { AIE_TOWER, 6 }
+		{ AIE_TOWER, 1 }, { AIE_HORSE, 1 }, { AIE_TOWER, 3 }, { AIE_FOOT, 1 },
+		{ AIE_TOWER, 4 }, { AIE_HORSE, 2 }, { AIE_GUNS, 1 }, { AIE_TOWER, 6 }, { AIE_FOOT, 2 }
 	};
 	for (int i = 0; i < int( sizeof( Plan ) / sizeof( Plan[0] ) ); i++)
 	{
@@ -332,7 +342,27 @@ static int NextKind( const AioBase* B, int n )
 	return -1;
 }
 
-//Soldiers hold the place: build and repair
+//Two of three pioneers build towers, the third one everything else
+static bool Mason( int i )
+{
+	return i % 3 != 2;
+}
+
+//The site for pioneer i. All masons at the same tower: one that stands is
+//worth more than two halves.
+static word SiteFor( City* CT, int i, const word* Site, int NSites )
+{
+	for (int k = 0; k < NSites; k++)
+	{
+		if (( AIE_KindOf( CT, Group[Site[k]]->NIndex ) == AIE_TOWER ) == Mason( i ))
+		{
+			return Site[k];
+		}
+	}
+	return NSites ? Site[0] : 0xFFFF;
+}
+
+//Somebody holds the place: build and repair
 static void Work( City* CT, const word* Site, int NSites, const word* Broken, int NBroken, int Enemy, int Own )
 {
 	int NI = CT->NI;
@@ -362,15 +392,29 @@ static void Work( City* CT, const word* Site, int NSites, const word* Broken, in
 		{
 			continue;
 		}
-		word Goal = NSites ? Site[i % NSites] : ( NBroken ? Broken[i % NBroken] : 0xFFFF );
+		word Goal = NSites ? SiteFor( CT, i, Site, NSites ) : ( NBroken ? Broken[i % NBroken] : 0xFFFF );
 		if (Goal != 0xFFFF)
 		{
 			OB->UnBlockUnit();
 			OB->BuildObj( Goal, 128 + 16, true, 0 );
 		}
 	}
-	//The next building. Nobody digs foundations in the middle of a battle.
-	if (Here < 3 || NSites >= 2 || B->NextSite > tmtmt || Enemy * 10 > Own * 7)
+	//The next building. Nobody digs foundations in the middle of a battle, but
+	//without a tower it does not get better by waiting either: dare more and more.
+	int Dare = 7;
+	if (!B->Towers)
+	{
+		Dare += ( tmtmt - B->Since ) / 100;
+		Dare = Dare > 25 ? 25 : Dare;
+	}
+	const int MaxSites = Here < 5 ? 1 : ( Here < 12 ? 2 : 3 );
+	B->Why = !Here ? "no pioneers" : ( NSites >= MaxSites ? "busy" : ( Enemy * 10 > Own * Dare && Enemy > 30 ? "enemy too strong" : NULL ) );
+	if (B->Why)
+	{
+		return;
+	}
+	B->Why = "no money or no place";
+	if (B->NextSite > tmtmt)
 	{
 		return;
 	}
@@ -378,7 +422,7 @@ static void Work( City* CT, const word* Site, int NSites, const word* Broken, in
 	int ex = B->X;
 	int ey = B->Y;
 	int D = AIG_NearestEnemy( byte( NI ), B->X, B->Y, &ex, &ey );
-	for (int n = 0; n < 8; n++)
+	for (int n = 0; n < 9; n++)
 	{
 		int Kind = NextKind( B, n );
 		if (Kind < 0)
@@ -407,14 +451,23 @@ static void Work( City* CT, const word* Site, int NSites, const word* Broken, in
 			continue;
 		}
 		B->Tries = 0;
+		B->Why = NULL;
 		char t[120];
 		sprintf( t, "base: builds %s at %d,%d", Kind == AIE_TOWER ? "a tower" : ( Kind == AIE_FOOT ? "barracks"
 			: ( Kind == AIE_HORSE ? "a stable" : "an artillery depot" ) ), Group[IDX]->RealX >> 12, Group[IDX]->RealY >> 12 );
 		AIG_Note( byte( NI ), t );
+		bool Same = false;              //another site for the same trade?
+		for (int k = 0; k < NSites; k++)
+		{
+			Same = Same || ( AIE_KindOf( CT, Group[Site[k]]->NIndex ) == AIE_TOWER ) == ( Kind == AIE_TOWER );
+		}
 		for (int i = 0; i < kPioneers; i++)
 		{
 			OneObject* OB = Pioneer( B, i, NI );
-			if (OB && !OB->Hidden && !OB->UnlimitedMotion && !Builds( OB ) && AIO_Near( byte( NI ), OB->RealX >> 12, OB->RealY >> 12 ))
+			//Those whose trade it is leave the site where they only helped
+			const bool Mine = Mason( i ) == ( Kind == AIE_TOWER );
+			if (OB && !OB->Hidden && !OB->UnlimitedMotion && ( !Builds( OB ) || ( Mine && !Same ) )
+				&& ( Mine || !NSites ) && AIO_Near( byte( NI ), OB->RealX >> 12, OB->RealY >> 12 ))
 			{
 				OB->UnBlockUnit();
 				OB->BuildObj( word( IDX ), 128 + 16, true, 0 );
@@ -525,15 +578,28 @@ void AIO_Step( City* CT, int Own )
 	int NSites = 0;
 	int NBroken = 0;
 	int Standing = 0;
+	int Ashore = 0;
+	//Everybody who is there counts, also those who have not formed up yet
+	int Armed = 0;
 	B->Towers = B->Foot = B->Horse = B->Guns = B->Sites = B->Trained = 0;
 	int NU = NtNUnits[NI];
 	word* Units = NatList[NI];
 	for (int i = 0; i < NU; i++)
 	{
 		OneObject* OB = Units[i] != 0xFFFF ? Group[Units[i]] : NULL;
-		if (!OB || OB->NNUM != NI || OB->Sdoxlo || !OB->NewBuilding || OB->newMons->Wall
+		if (!OB || OB->NNUM != NI || OB->Sdoxlo || OB->newMons->Wall
 			|| !AIO_Near( byte( NI ), OB->RealX >> 12, OB->RealY >> 12 ))
 		{
+			continue;
+		}
+		if (!OB->NewBuilding)
+		{
+			if (OB->LockType != 1 && !OB->Hidden)
+			{
+				int C = AIG_ClassOf( OB->newMons );
+				Armed += C >= 0 ? AIG_UnitPower( C, OB->MaxLife ) : 0;
+				Ashore += OB->newMons->Peasant && AIO_IsPioneer( OB );
+			}
 			continue;
 		}
 		const bool Done = OB->Stage >= OB->Ref.General->MoreCharacter->ProduceStages;
@@ -558,12 +624,13 @@ void AIO_Step( City* CT, int Own )
 			Broken[NBroken++] = OB->Index;
 		}
 	}
+	Own = Armed > Own ? Armed : Own;
 	int Enemy = AIG_EnemyPowerNear( byte( NI ), B->X, B->Y, 9 );
 	B->Seen = Enemy > B->Seen ? Enemy : B->Seen;
 
 	if (B->State == BASE_PLANNED)
 	{
-		if (Own >= kHoldPower)
+		if (Own >= kFootPower || Ashore >= 3)
 		{
 			B->State = BASE_HELD;
 			B->Since = tmtmt;
@@ -581,7 +648,7 @@ void AIO_Step( City* CT, int Own )
 	}
 
 	//Lost?
-	if (Own < kHoldPower / 3 && ( !Standing || Enemy > 100 ))
+	if (Own < kFootPower && ( ( !Standing && Ashore < 3 ) || Enemy > 100 ))
 	{
 		if (B->Empty < 0)
 		{
@@ -614,7 +681,7 @@ void AIO_Step( City* CT, int Own )
 			OB->NewMonsterSmartSendTo( ( B->X << 8 ) + 128, ( B->Y << 8 ) + 128, 0, 0, 128 + 16, 0 );
 		}
 	}
-	Work( CT, Site, NSites, Broken, NBroken, Enemy, Own );
+	Work( CT, Site, NSites, Broken, NBroken, AIG_EnemyPowerNear( byte( NI ), B->X, B->Y, 6 ), Own );
 
 	//Nothing left to take around here: closer to the next town
 	if (tmtmt - B->Since > 5000 && !( ( tmtmt >> 6 ) & 15 ) && Own >= 2 * kHoldPower && !Enemy)
@@ -638,8 +705,9 @@ void AIO_Report( City* CT, char* Text )
 		sprintf( Text, "base: none, next not before %d", B->Next );
 		return;
 	}
-	sprintf( Text, "base: %s at %d,%d%s; towers %d, barracks %d, stables %d, depots %d, unfinished %d; pioneers %d; enemies near %d",
+	sprintf( Text, "base: %s at %d,%d%s; towers %d, barracks %d, stables %d, depots %d, unfinished %d; pioneers %d; enemies near %d; waits: %s",
 		B->State == BASE_PLANNED ? "planned" : ( AIO_Ready( byte( CT->NI ) ) ? "ready" : "held" ), B->X, B->Y,
 		B->Sea ? " (sea)" : "", B->Towers, B->Foot, B->Horse, B->Guns, B->Sites, Men,
-		AIG_EnemyPowerNear( byte( CT->NI ), B->X, B->Y, 9 ) );
+		AIG_EnemyPowerNear( byte( CT->NI ), B->X, B->Y, 9 ),
+		B->State == BASE_PLANNED ? "nobody there yet" : ( B->Why ? B->Why : "no" ) );
 }

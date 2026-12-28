@@ -20,6 +20,8 @@ bool AIO_MayPlan( byte NI );
 bool AIO_Active( byte NI );     //there is one, or troops are on the way
 bool AIO_Sea( byte NI );
 bool AIO_Held( byte NI );       //our soldiers are there
+//A stable or barracks stands there
+bool AIO_Trains( byte NI );
 bool AIO_Ready( byte NI );      //has a tower and trains soldiers
 int AIO_Age( byte NI );         //ticks since the soldiers came, 0 = not yet
 bool AIO_Place( byte NI, int* x, int* y );

@@ -21,6 +21,8 @@
 #include "ZBuffer.h"
 #include "Path.h"
 #include "TopoGraf.h"
+#include "AiGeneral.h"
+extern int tmtmt;
 MotionField UnitsField;
 typedef bool PhysicsFn(OneObject* OB);
 extern short TSin[257];
@@ -112,6 +114,92 @@ const int DX8[10]={0  ,0  ,1  ,0  ,0  ,-1 ,-1 ,-1 ,0  ,0};
 const int DY8[10]={-1 ,-1 ,0  ,0  ,1  ,0  ,0  ,-1 ,-1 ,-1};
 const int DLX[10]={0  ,1  ,0  ,1  ,0  ,1  ,0  ,1  ,0  ,1};
 const int DLY[10]={0  ,1  ,0  ,1  ,0  ,1  ,0  ,1  ,0  ,1};
+//------------- AI fix: ships of a computer player do not wedge -------------//
+//The way of a ship is planned without looking at other ships. Where many of
+//them meet - at the port, at the landing beach - they stood bow to bow for
+//good. Now a ship that wants to go on, but has got nowhere for a while, slips
+//past ships of its own side. Meanwhile it occupies nothing in UnitsField
+//(LLock is false), so the bits of the others stay correct; as soon as its
+//place is free it occupies it again. Enemy ships still block the way.
+struct ShipTrack{
+	int x,y,Tick;
+	word Serial;
+};
+static ShipTrack ShipTr[ULIMIT+1];
+static const int kStuckTicks=90;
+static const int kStuckDist=96*16;
+void AIG_ResetShips(){
+	memset(ShipTr,0,sizeof(ShipTr));
+}
+static bool ComputerShip(OneObject* OB){
+	return OB->LockType==1&&!OB->NewBuilding&&OB->newMons->Usage!=FisherID&&AIG_Active(OB->NNUM);
+}
+//Has the ship been at the same place for a while?
+static bool ShipStuck(OneObject* OB){
+	ShipTrack* T=ShipTr+OB->Index;
+	if(T->Serial!=OB->Serial||T->Tick>tmtmt||Norma(OB->RealX-T->x,OB->RealY-T->y)>kStuckDist){
+		T->Serial=OB->Serial;
+		T->x=OB->RealX;
+		T->y=OB->RealY;
+		T->Tick=tmtmt;
+		return false;
+	};
+	return tmtmt-T->Tick>kStuckTicks;
+};
+//Which ships are at this place? 0 - none, 1 - only of the own side, 2 - others too
+static int ShipsAt(OneObject* My,int x,int y,int Lx){
+	int cell0=((x+6)>>3)+(((y+6)>>3)<<VAL_SHFCX)+VAL_MAXCX+1;
+	int cx=(x<<1)+Lx;
+	int cy=(y<<1)+Lx;
+	int Res=0;
+	for(int dx=-2;dx<=2;dx++){
+		for(int dy=-2;dy<=2;dy++){
+			int cell=cell0+dx+dy*VAL_MAXCX;
+			if(cell<0||cell>=VAL_MAXCX*MAXCY)continue;
+			int NMon=MCount[cell];
+			int ofs1=cell<<SHFCELL;
+			for(int i=0;i<NMon;i++){
+				word MID=GetNMSL(ofs1+i);
+				OneObject* OB=MID!=0xFFFF?Group[MID]:NULL;
+				if(!OB||OB->Sdoxlo||OB==My||OB->LockType!=1||OB->NewBuilding)continue;
+				int L=OB->Lx+Lx;
+				if(abs((OB->x<<1)+OB->Lx-cx)<L&&abs((OB->y<<1)+OB->Lx-cy)<L){
+					if(!(OB->NMask&My->NMask))return 2;
+					Res=1;
+				};
+			};
+		};
+	};
+	return Res;
+};
+//Occupies the place of the ship, unless it is just slipping past another one
+static void LockShip(OneObject* OB,bool Slips){
+	if(Slips&&UnitsField.CheckBar(OB->x,OB->y,OB->Lx,OB->Lx)){
+		OB->LLock=false;
+		return;
+	};
+	UnitsField.BSetBar(OB->x,OB->y,OB->Lx);
+	OB->LLock=true;
+};
+//Came to rest on top of another ship: moves aside
+static void MoveAside(OneObject* OB){
+	LockShip(OB,true);
+	if(OB->LLock||OB->DestX>0||OB->LocalOrder||OB->DstX>0||((tmtmt+OB->Index)&63))return;
+	int LX=OB->Lx;
+	for(int r=1;r<30;r++){
+		char* xi=Rarr[r].xi;
+		char* yi=Rarr[r].yi;
+		for(int j=0;j<Rarr[r].N;j++){
+			int x1=OB->x+xi[j];
+			int y1=OB->y+yi[j];
+			if(x1<2||y1<2)continue;
+			if(!(MFIELDS[1].CheckBar(x1-1,y1-1,LX+2,LX+2)||UnitsField.CheckBar(x1-1,y1-1,LX+2,LX+2))){
+				OB->NewMonsterSmartSendTo((x1<<4)+(LX<<3),(y1<<4)+(LX<<3),0,0,128+16,0);
+				return;
+			};
+		};
+	};
+};
 bool TryDir(OneObject* OB,char Dir){
 	Dir=(Dir+8)&7;
 	int ULX=int(OB->Lx)<<7;
@@ -119,7 +207,7 @@ bool TryDir(OneObject* OB,char Dir){
 	int NewY=((OB->RealY-ULX)>>8)+DY8[Dir];
 	MotionField* MFI=MFIELDS+OB->LockType;
 	return !(MFI->CheckBar(NewX,NewY,OB->Lx+(Dir&1),OB->Lx+(Dir&1))||
-		UnitsField.CheckBar(NewX,NewY,OB->Lx+(Dir&1),OB->Lx+(Dir&1)));
+		(OB->LLock&&UnitsField.CheckBar(NewX,NewY,OB->Lx+(Dir&1),OB->Lx+(Dir&1))));
 };
 bool CalculateMotion2Limited(OneObject* OB){
 	char Dir=char(GetDir(OB->RealVx,OB->RealVy));
@@ -386,7 +474,7 @@ void TryToPushShipsBy(OneObject* MyMid,int x,int y,int Lx){
 	byte D=MyMid->RealDir;
 	int DX=0;
 	int DY=0;
-	if(D==0)x++;
+	if(D==0)DX=1;
 	else if(D==64)DY=1;
 	else if(D==128)DX=-1;
 	else if(D==192)DY=-1;
@@ -424,6 +512,9 @@ void PerformMotion2(OneObject* OB){
 		NMN->AdvChar=ADC;
 		byte OLDDIR=OB->RealDir;
 		bool MRes=CalculateMotion2(OB);
+		const bool Computer=ComputerShip(OB);
+		const bool Stuck=Computer&&ShipStuck(OB);
+		bool Slips=Computer&&!OB->LLock;
 CalcMotion:
 		if(OB->Speed){
 			int NSp=NMN->MotionL.NFrames;
@@ -452,15 +543,23 @@ CalcMotion:
 			if(OB->LLock)UnitsField.BClrBar(OldLockX,OldLockY,LX);
 			bool AllowGMotion=!MFI->CheckBar(NewLockX,NewLockY,LX,LX);
 			bool AllowLMotion=!UnitsField.CheckBar(NewLockX,NewLockY,LX,LX);
+			if(!AllowLMotion&&AllowGMotion&&(Slips||(Stuck&&OB->DestX>0))){
+				int Who=ShipsAt(OB,NewLockX,NewLockY,LX);
+				if(Slips?Who!=2:Who==1){
+					AllowLMotion=true;
+					Slips=true;
+					OB->LLock=false;
+				};
+			};
 			if(!LODKA){
 				EraseLodki(NewLockX,NewLockY,LX,LX);
 			};
 			if(AllowGMotion&&AllowLMotion){
 				MoveObject(OB);
 				OB->GLock=false;
-				UnitsField.BSetBar(NewLockX,NewLockY,LX);
 				OB->x=NewLockX;
 				OB->y=NewLockY;
+				LockShip(OB,Slips);
 				OB->StandTime=0;
 			}else{
 				//OB->StandTime++;
@@ -490,8 +589,7 @@ CalcMotion:
 							//	if(OB->StandTime>12)OB->DeletePath();
 							//};
 						};
-						UnitsField.BSetBar(OldLockX,OldLockY,LX);
-						OB->LLock=true;
+						LockShip(OB,Slips);
 					}else{
 						if(FirstTime){
 							CanCrashLimit=CalculateMotion2Limited(OB);
@@ -509,8 +607,7 @@ CalcMotion:
 							OB->StandTime++;
 							OB->DeletePath();
 						};
-						UnitsField.BSetBar(OldLockX,OldLockY,LX);
-						OB->LLock=true;
+						LockShip(OB,Slips);
 					};
 				}else{
 					//we can rotate object without moving
@@ -522,14 +619,14 @@ CalcMotion:
 						MFI->BSetBar(OldLockX,OldLockY,LX);
 						if(OB->StandTime<100)OB->StandTime++;
 					};
-					UnitsField.BSetBar(OldLockX,OldLockY,LX);
-					OB->LLock=true;
+					LockShip(OB,Slips);
 				};
 			};
 		}else{
 			RunLeftVeslo(OB,false);
 			RunRightVeslo(OB,false);
 			OB->StandTime++;
+			if(Slips)MoveAside(OB);
 		};
 	};
 	OB->RZ=0;//GetHeight(OB->RealX>>4,OB->RealY>>4);

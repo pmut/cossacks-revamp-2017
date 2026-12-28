@@ -828,7 +828,10 @@ void OneObject::Die()
 		LastActionY = RealY >> 4;
 	}
 
-	UnitsField.BClrBar( x, y, Lx );
+	if (LockType != 1 || NewBuilding || LLock)
+	{//A ship slipping past another one occupies nothing (Motion.cpp)
+		UnitsField.BClrBar( x, y, Lx );
+	}
 
 	if (GLock)
 	{

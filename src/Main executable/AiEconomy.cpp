@@ -1158,6 +1158,52 @@ static void Towers( City* CT )
 	int Orders = 0;
 	int NU = NtNUnits[NI];
 	word* Units = NatList[NI];
+	//Those of the forward base first, and as soon as possible. A tower does not
+	//fire while it is being upgraded: under attack only one at a time, and only
+	//if another one fires meanwhile.
+	int Firing = 0;
+	int Silent = 0;
+	bool Fight = false;
+	for (int pass = 0; pass < 2; pass++)
+	{
+		for (int i = 0; i < NU; i++)
+		{
+			OneObject* OB = Units[i] != 0xFFFF ? Group[Units[i]] : NULL;
+			if (!OB || OB->NNUM != NI || OB->Sdoxlo || OB->newMons->Usage != TowerID
+				|| OB->Stage < OB->Ref.General->MoreCharacter->ProduceStages
+				|| !AIO_Near( byte( NI ), OB->RealX >> 12, OB->RealY >> 12 ))
+			{
+				continue;
+			}
+			if (!pass)
+			{
+				Firing += OB->Ready;
+				Silent += !OB->Ready;
+				Fight = Fight || OB->EnemyID != 0xFFFF;
+				continue;
+			}
+			if (!OB->Ready || ( Fight && ( Silent || Firing < 2 ) ))
+			{
+				continue;
+			}
+			GeneralObject* GO = OB->Ref.General;
+			for (int k = 0; k < GO->NUpgrades; k++)
+			{
+				word up = GO->Upg[k];
+				NewUpgrade* U = CT->Nat->UPGRADE[up];
+				if (U->Individual && U->Enabled && U->Level == OB->SingleUpgLevel && UpgradePercent( NI, U ) <= 85)
+				{
+					OB->PerformUpgrade( up, OB->Index );
+					if (!OB->Ready)
+					{
+						Firing--;
+						Silent++;
+					}
+					break;
+				}
+			}
+		}
+	}
 	for (int i = 0; i < NU && Orders < 2; i++)
 	{
 		OneObject* OB = Units[i] != 0xFFFF ? Group[Units[i]] : NULL;
@@ -1551,7 +1597,7 @@ void AIE_Urgent( City* CT )
 //-------------------------------------------------------------------------//
 
 //Best soldier this building can train for at most Budget percent of a stock
-static int ChooseSoldier( City* CT, word Building, int Budget )
+static int ChooseSoldier( City* CT, word Building, int Budget, int MinMix = 50 )
 {
 	Nation* NT = CT->Nat;
 	int Best = -1;
@@ -1574,7 +1620,7 @@ static int ChooseSoldier( City* CT, word Building, int Budget )
 			continue;
 		}
 		int Mix = AIG_Mix( CT, C );
-		if (Mix < 50)
+		if (Mix < MinMix)
 		{
 			continue;
 		}
@@ -1633,7 +1679,7 @@ void AIE_Expand( City* CT )
 	const bool Room = NT->NFarms > NT->NGidot + 1;
 	//Barracks at the forward base come first: they get the last places in the
 	//houses, and money also while the others have to save
-	const bool Front = AIO_Ready( byte( NI ) );
+	const bool Front = AIO_Trains( byte( NI ) );
 	const bool HomeRoom = !Front || NT->NFarms > NT->NGidot + 40;
 	const int FrontBudget = XRESRC( NI, FoodID ) < 1500 || !( ( tmtmt >> 3 ) & 15 ) ? 0 : ( Budget > 25 ? Budget : 25 );
 
@@ -1684,7 +1730,7 @@ void AIE_Expand( City* CT )
 			}
 			else if (Front && AIO_Near( byte( NI ), OB->RealX >> 12, OB->RealY >> 12 ))
 			{
-				int S = FrontBudget ? ChooseSoldier( CT, B, FrontBudget ) : -1;
+				int S = FrontBudget ? ChooseSoldier( CT, B, FrontBudget, 0 ) : -1;
 				if (S >= 0)
 				{
 					OB->Produce( word( S ) );

@@ -13,6 +13,8 @@ class Brigade;
 
 //Does the general lead the armies of this nation? (random map, computer player)
 bool AIG_Active( byte NI );
+//Forgets where the ships of the computer players are stuck (Motion.cpp)
+void AIG_ResetShips();
 //New game or loaded game
 void AIG_Reset( byte NI );
 //Once per AI cycle of the city, before armies are formed

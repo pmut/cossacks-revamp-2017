@@ -72,13 +72,16 @@ vor dem Gegner fest und greift von dort an:
    feindlichen Stadt, auf Inselkarten ein Strand mit Raum dahinter. Orte, an
    denen er geschlagen wurde, meidet er eine Zeit lang.
 2. **Gemeinsam hin:** Die erste Welle fährt mit bis zu vier Fähren zugleich.
-   Fregatten und Linienschiffe fahren voraus. Alle Fähren landen am selben Ort.
+   Fregatten und Linienschiffe fahren voraus und warten neben dem Strand. Alle Fähren landen am selben Ort.
    Zu Lande marschiert die Hauptarmee zuerst.
-3. **Halten und bauen:** Bis zu 20 Bauern kommen mit. Sie bauen einen Turm,
-   eine Kaserne, weitere Türme, einen Stall und ein Artilleriedepot.
-4. **Dort ausbilden:** Die Kasernen am Stützpunkt haben Vorrang bei Geld und
+3. **Bauen:** Bis zu 20 Bauern kommen mit und fangen an, sobald die ersten an
+   Land sind; auf verspätete Fähren wartet niemand (ab 1.42-ai15). Zwei von
+   drei Bauern bauen Türme, der dritte gleichzeitig einen Stall. Danach folgen
+   Kaserne, weitere Türme und Artilleriedepot. Fertige Türme werden sofort
+   ausgebaut, unter Beschuss immer nur einer, damit die anderen weiterfeuern.
+4. **Dort ausbilden:** Ställe und Kasernen am Stützpunkt haben Vorrang bei Geld und
    Wohnraum. Neue Soldaten sammeln sich gleich dort.
-5. **Angreifen:** erst wenn Turm und Kaserne stehen und die Übermacht reicht.
+5. **Angreifen:** erst wenn ein Turm und ein Stall oder eine Kaserne stehen und die Übermacht reicht.
    Geschlagene Truppen ziehen sich zum Stützpunkt zurück.
 6. **Vorrücken:** Ist rundherum nichts mehr zu holen, zieht der Stützpunkt
    weiter.
@@ -97,6 +100,10 @@ gibt es keinen Stützpunkt.
 - **Schiffe:** Freie Häfen bauen zuerst zwei Fähren, dann Kriegsschiffe, dann
   weitere Fähren. Wird die Küste blockiert, kommen Kriegsschiffe zuerst. Die
   Flotte wächst mit der des Gegners.
+- **Kein Verkeilen (ab 1.42-ai15):** Kommt ein Schiff der KI etwa drei Sekunden
+  lang nicht voran, gleitet es an eigenen und verbündeten Schiffen vorbei.
+  Feindliche Schiffe versperren weiterhin den Weg. Für Schiffe menschlicher
+  Spieler ändert sich nichts.
 - **Neuanfang:** Ist das letzte Rathaus verloren, verlassen die Bauern die Mine
   und bauen ein neues.
 
