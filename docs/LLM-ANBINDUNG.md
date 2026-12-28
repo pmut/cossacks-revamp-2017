@@ -1,5 +1,7 @@
 # LLM-Anbindung: Einrichtung und Funktionsweise
 
+*[English version](en/LLM-ADVISER.md)*
+
 Mit der Anbindung berät ein Sprachmodell die Computerspieler. Es läuft
 entweder lokal (Ollama) oder bei einem Anbieter (Claude, Gemini, Grok) und wird
 über eine OpenAI-kompatible Schnittstelle mit Bearer-Token angesprochen.
@@ -9,9 +11,9 @@ weiteres Programm und kein Python gebraucht. Installation des Patches:
 [INSTALLATION.md](INSTALLATION.md).
 
 > **Stand:** Die Verarbeitung von Fragen und Antworten ist mit Testfällen
-> geprüft (`tools/llm_core_test.cpp`, läuft bei jedem Build). Das
-> Zusammenspiel mit dem laufenden Spiel und mit echten Modellen ist noch nicht
-> erprobt.
+> geprüft (`tools/llm_core_test.cpp`, läuft bei jedem Build). In echten
+> Partien lief sie mit `qwen3:14b` und `qwen2.5:7b-instruct` über Ollama, mit
+> den Online-Anbietern noch nicht.
 
 ## Teil 1: Einrichtung
 

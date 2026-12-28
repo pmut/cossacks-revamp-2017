@@ -15,7 +15,8 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-DOC_FILES = ["HANDBUCH.md", "INSTALLATION.md", "LLM-ANBINDUNG.md", "KI-VERBESSERUNGEN.md", "GENERAL.md"]
+DOC_FILES = ["HANDBUCH.md", "INSTALLATION.md", "LLM-ANBINDUNG.md", "KI-VERBESSERUNGEN.md", "GENERAL.md",
+             "en/MANUAL.md", "en/INSTALLATION.md", "en/LLM-ADVISER.md", "en/TECHNICAL-CHANGES.md", "en/GENERAL.md"]
 
 
 def main():

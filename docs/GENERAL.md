@@ -1,5 +1,7 @@
 # Der General: militärische Führung der Computerspieler
 
+*[English version](en/GENERAL.md)*
+
 Ab 1.42-ai11 führt auf Zufallskarten ein „General“ die Truppen jedes
 Computerspielers. Vorher lief jede Armee, meist nach Truppenart getrennt, zum
 nächsten Feind, und niemand merkte sich, wo die letzte gestorben war.
@@ -171,8 +173,8 @@ Ist Artillerie in den Spieloptionen abgeschaltet, entfällt das.
 - **Schiffe:** Freie Häfen bauen zuerst zwei Fähren, dann Kriegsschiffe, dann
   weitere Fähren. Wird die Küste blockiert, kommen Kriegsschiffe zuerst. Die
   Flotte wächst mit der des Gegners.
-- **Kein Verkeilen (ab 1.42-ai15):** Kommt ein Schiff der KI etwa drei Sekunden
-  lang nicht voran, gleitet es an eigenen und verbündeten Schiffen vorbei.
+- **Kein Verkeilen (ab 1.42-ai15):** Kommt ein Schiff der KI ein bis zwei
+  Sekunden lang nicht voran, gleitet es an eigenen und verbündeten Schiffen vorbei.
   Feindliche Schiffe versperren weiterhin den Weg. Für Schiffe menschlicher
   Spieler ändert sich nichts.
 

@@ -1,5 +1,7 @@
 # Handbuch
 
+*[English version](en/MANUAL.md)*
+
 Für Spieler, vor allem für Partien allein gegen den Computer. Alles gilt für
 **Zufallskarten**; Missionen und Kampagnen behalten bis auf Fehlerkorrekturen
 ihr altes Verhalten.

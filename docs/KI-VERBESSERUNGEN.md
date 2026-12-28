@@ -1,5 +1,7 @@
 # Technische Änderungen
 
+*[English version](en/TECHNICAL-CHANGES.md)*
+
 Für Spieler gibt es das [Handbuch](HANDBUCH.md). Hier geht es um Ursachen und
 Aufbau.
 

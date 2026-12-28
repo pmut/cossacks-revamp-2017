@@ -1,5 +1,7 @@
 # Installation des KI-Patches
 
+*[English version](en/INSTALLATION.md)*
+
 Der Patch ist **kein vollständiges Spiel**. Er ersetzt eine einzige Datei in
 einer vorhandenen Installation von *Cossacks: Back to War 1.42*
 (cossacks-revamp-2017).

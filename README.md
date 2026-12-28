@@ -1,49 +1,40 @@
-# Cossacks: Back to War 1.42 – bessere Computergegner
+# Cossacks: Back to War 1.42 – better computer players
 
-Ein Fork von [ereb-thanatos/cossacks-revamp-2017](https://github.com/ereb-thanatos/cossacks-revamp-2017),
-der die Computerspieler auf Zufallskarten zu ernsthaften Gegnern macht. Es ist
-ein Patch für das Original 1.42: **Eine Datei wird ersetzt, `dmcr.exe`.**
+*[Deutsche Fassung](README.de.md)*
 
-**[Neueste Version herunterladen](https://github.com/pmut/cossacks-revamp-2017/releases)**
-· **[Handbuch](docs/HANDBUCH.md)** · **[Installation](docs/INSTALLATION.md)**
+A fork of [ereb-thanatos/cossacks-revamp-2017](https://github.com/ereb-thanatos/cossacks-revamp-2017)
+that turns the computer players on random maps into serious opponents. It is a
+patch for the original 1.42 release: **one file is replaced, `dmcr.exe`.**
 
-## Was ist anders?
+**[Download the latest version](https://github.com/pmut/cossacks-revamp-2017/releases)**
+· **[Manual](docs/en/MANUAL.md)** · **[Installation](docs/en/INSTALLATION.md)**
 
-| Original | Dieser Fork |
+## What is different?
+
+| Original | This fork |
 |---|---|
-| Der Computer hortet Rohstoffe und baut nur wenig gleichzeitig. | Er baut und bildet an vielen Stellen zugleich aus und handelt am Markt. |
-| Truppen laufen einzeln, nach Art getrennt, in den Tod. | Ein „General“ sammelt gemischte Armeen, wählt Ziele, zieht sich zurück und merkt sich Niederlagen. |
-| Auf Inselkarten passiert wenig. | Er landet mit Fähren und Kriegsschiffen und errichtet vor deiner Stadt einen Stützpunkt. |
-| Türme halten fast alles auf. | Er bringt Mörser, Haubitzen und Kanonen mit und belagert. |
-| Eine überrannte Stadt ist das Ende. | Er flieht mit Bauern und gründet woanders neu. |
-| Angriffe kommen ohne Rhythmus. | Große Wellen, dazwischen 15 Minuten Pause für dich. |
-| Teams stehen vor dem Spiel fest. | Bündnisse mit Computerspielern im laufenden Spiel (Taste `L`). |
-| – | Auf Wunsch berät ein Sprachmodell die Computerspieler. **Alles funktioniert auch ohne.** |
+| The computer hoards resources and builds little at a time. | It builds and trains in many places at once and trades on the market. |
+| Troops march to their death one group at a time, sorted by type. | A "general" gathers mixed armies, picks targets, retreats and remembers defeats. |
+| Little happens on island maps. | It lands with ferries and warships and sets up a forward base outside your town. |
+| Towers stop almost everything. | It brings mortars, howitzers and cannons and lays siege. |
+| An overrun town is the end. | It flees with some peasants and founds a new town elsewhere. |
+| Attacks have no rhythm. | Large waves, with 15 minutes of rest for you in between. |
+| Teams are fixed before the game. | Alliances with computer players during the game (key `L`). |
+| – | A language model can advise the computer players if you like. **Everything works without it.** |
 
-Missionen und Kampagnen behalten bis auf Fehlerkorrekturen das alte Verhalten.
+Missions and campaigns keep their old behaviour, apart from bug fixes.
 
-## Dokumentation
+## Documentation
 
-- **[Handbuch](docs/HANDBUCH.md)**: warum es den Fork gibt, was er ändert, was das für Solospieler heißt
-- [Installation](docs/INSTALLATION.md): einspielen, zurück zum Original, selbst bauen
-- [Der General](docs/GENERAL.md): die Regeln der Computerspieler im Einzelnen
-- [Technische Änderungen](docs/KI-VERBESSERUNGEN.md): Fehlerkorrekturen und Aufbau
-- [Sprachmodell anbinden](docs/LLM-ANBINDUNG.md): Ollama oder ein Online-Anbieter
-- [Beschreibung des Originalprojekts](docs/ORIGINAL-README.md) (Englisch, Russisch)
+- **[Manual](docs/en/MANUAL.md)**: why this fork exists, what it changes, what that means for solo players
+- [Installation](docs/en/INSTALLATION.md): install, go back to the original, build it yourself
+- [The general](docs/en/GENERAL.md): the rules the computer players follow, in detail
+- [Technical changes](docs/en/TECHNICAL-CHANGES.md): bug fixes and structure
+- [Connecting a language model](docs/en/LLM-ADVISER.md): Ollama or an online provider
+- [README of the original project](docs/ORIGINAL-README.md) (English, Russian)
 
-## Stand
+## Status
 
-In Entwicklung. Die Versionen werden automatisch gebaut und in echten Partien
-ausprobiert, vor allem auf Inselkarten gegen zwei „sehr schwere“ Gegner. Die
-jüngsten Funktionen sind oft noch kaum erprobt; deshalb sind alle Versionen als
-Vorabversion gekennzeichnet.
-
-## In English
-
-A patch for the original 1.42 release that replaces `dmcr.exe`. On random maps,
-computer players now lead mixed armies, land from the sea, build forward bases,
-use artillery, flee and rebuild, attack in waves with pauses in between, and can
-become your allies during the game (key `L`). An optional language model can
-advise them. [Downloads](https://github.com/pmut/cossacks-revamp-2017/releases);
-the documentation is in German, the
-[original README](docs/ORIGINAL-README.md) in English and Russian.
+Work in progress. Versions are built automatically and tried out in real games,
+mostly on island maps against two "very hard" opponents. The newest features have
+often seen little testing, so all versions are marked as pre-releases.
