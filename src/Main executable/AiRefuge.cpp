@@ -49,6 +49,7 @@
 
 extern int tmtmt;
 void BuildObjLink( OneObject* OBJ );
+void PerformUpgradeLink( OneObject* OBJ );
 int GetTopology( int x, int y );
 
 static const int kMen = 60;             //settlers
@@ -74,6 +75,7 @@ struct AirPlan
 	int Bad;                            //town hopeless since, or -1
 	int Look;                           //tick of the last look
 	int Note;                           //last line about a problem
+	int Told;                           //last line about hidden peasants
 	int Tries;                          //plans that failed
 	int NoPlace;                        //attempts to find room for the hall
 	bool Hall;                          //a town hall stands
@@ -97,6 +99,7 @@ void AIR_Reset( byte NI )
 	P->Arrived = -1;
 	P->Look = -1;
 	P->Note = -1;
+	P->Told = -1;
 	P->Hall = true;
 	P->Site = 0xFFFF;
 	memset( P->Men, 0xFF, sizeof( P->Men ) );
@@ -227,6 +230,84 @@ static bool Available( OneObject* OB, int NI )
 		&& !AIO_IsPioneer( OB ) && !AIR_IsSettler( OB );
 }
 
+//Peasants in mines (or wherever they are hidden) come out, one per building
+//and look. The order to leave is carried out at once: whatever the building is
+//doing otherwise, it may be the last one.
+static void OpenMines( City* CT )
+{
+	int NI = CT->NI;
+	bool Told = Plan[NI].Told >= 0 && tmtmt >= Plan[NI].Told && tmtmt - Plan[NI].Told < 6000;
+	int NU = NtNUnits[NI];
+	word* Units = NatList[NI];
+	for (int i = 0; i < NU; i++)
+	{
+		OneObject* Peasant = Units[i] != 0xFFFF ? Group[Units[i]] : NULL;
+		if (!Peasant || Peasant->NNUM != NI || !Peasant->newMons->Peasant || !Peasant->Hidden)
+		{
+			continue;
+		}
+		//Where is he?
+		OneObject* House = NULL;
+		int First = -1;
+		for (int k = 0; k < MAXOBJECT && !House; k++)
+		{
+			OneObject* OB = Group[k];
+			for (int j = 0; OB && j < OB->NInside && !House; j++)
+			{
+				if (OB->Inside[j] == Peasant->Index)
+				{
+					House = OB;
+					First = j;
+				}
+			}
+		}
+		if (!Told)
+		{
+			Told = true;
+			Plan[NI].Told = tmtmt;
+			char t[200];
+			if (House)
+			{
+				sprintf( t, "town: a peasant is hidden at %d,%d in nation %d's building (usage %d, %d inside, ready %d, order %d, upgrade %d)",
+					House->RealX >> 12, House->RealY >> 12, int( House->NNUM ), int( House->newMons->Usage ), int( House->NInside ),
+					House->Ready ? 1 : 0, House->LocalOrder ? 1 : 0,
+					House->LocalOrder && House->LocalOrder->DoLink == &PerformUpgradeLink ? 1 : 0 );
+			}
+			else
+			{
+				sprintf( t, "town: a peasant is hidden at %d,%d, but not in any building", Peasant->RealX >> 12, Peasant->RealY >> 12 );
+			}
+			AIG_Note( byte( NI ), t );
+		}
+		if (!House)
+		{//Forgotten by the game: he stands there again
+			if (TopOf( Peasant ) >= 0)
+			{
+				CT->UnRegisterNewUnit( Peasant );
+				Peasant->ShowMe();
+				Peasant->UnlimitedMotion = false;
+			}
+			continue;
+		}
+		if (House->newMons->LockType || House->NNUM != NI || First != 0)
+		{//On board of a ship, or it is not his turn yet
+			continue;
+		}
+		if (House->LocalOrder && House->LocalOrder->DoLink == &PerformUpgradeLink)
+		{
+			House->Ready = true;
+		}
+		House->ClearOrders();
+		CT->UnRegisterNewUnit( Peasant );
+		House->LeaveMine( Peasant->NIndex );
+		if (House->LocalOrder)
+		{
+			House->LocalOrder->info.BuildObj.ObjX = 1;
+			House->LocalOrder->DoLink( House );
+		}
+	}
+}
+
 //The land where the peasants are: the home land if there are any.
 //Without visible peasants the mines have to give theirs back.
 static int StartLand( City* CT, int* fx, int* fy )
@@ -254,21 +335,7 @@ static int StartLand( City* CT, int* fx, int* fy )
 	}
 	if (N < 10)
 	{
-		for (int i = 0; i < NU; i++)
-		{
-			OneObject* OB = Units[i] != 0xFFFF ? Group[Units[i]] : NULL;
-			if (!OB || OB->NNUM != NI || OB->Sdoxlo || !OB->NewBuilding || OB->newMons->Usage != MineID
-				|| !OB->NInside || OB->LocalOrder)
-			{
-				continue;
-			}
-			//Captured peasants of another nation can build as well
-			OneObject* In = Group[OB->Inside[0]];
-			if (In && In->newMons->Peasant)
-			{
-				OB->LeaveMine( In->NIndex );
-			}
-		}
+		OpenMines( CT );
 	}
 	OneObject* From = AtHome ? AtHome : Any;
 	if (!From)

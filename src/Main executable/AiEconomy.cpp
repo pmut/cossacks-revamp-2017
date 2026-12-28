@@ -966,6 +966,12 @@ static void CollectTowers( int NI )
 	}
 }
 
+//The unit files give artillery depots no USAGE, only the places for guns
+static bool IsDepot( NewMonster* NM )
+{
+	return NM->Building && ( NM->ArtDepo || NM->Usage == ArtDepoID );
+}
+
 int AIE_KindOf( City* CT, word NIndex )
 {
 	Nation* NT = CT->Nat;
@@ -978,7 +984,7 @@ int AIE_KindOf( City* CT, word NIndex )
 	{
 		return AIE_TOWER;
 	}
-	if (NM->Usage == ArtDepoID)
+	if (IsDepot( NM ))
 	{
 		return AIE_GUNS;
 	}
@@ -1653,6 +1659,41 @@ static int ChooseGun( City* CT, word Depot, int Men, const word* InWork )
 	return Best;
 }
 
+void AIE_ReportGuns( City* CT, char* Text )
+{
+	Nation* NT = CT->Nat;
+	const int Men = Soldiers( CT );
+	int Depots = 0;
+	int Ready = 0;
+	int Have[3] = { 0, 0, 0 };
+	int Open[3] = { 0, 0, 0 };
+	static const byte Kind[3] = { SupMortID, MortiraID, PushkaID };
+	for (int u = 0; u < NT->NMon && u < 2048; u++)
+	{
+		NewMonster* NM = NT->Mon[u]->newMons;
+		if (IsDepot( NM ))
+		{
+			Depots += CT->UnitAmount[u];
+			Ready += CT->ReadyAmount[u];
+			for (int j = 0; j < NT->PACount[u] && CT->UnitAmount[u]; j++)
+			{
+				GeneralObject* GO = NT->Mon[NT->PAble[u][j]];
+				for (int k = 0; k < 3; k++)
+				{
+					Open[k] |= GO->newMons->Usage == Kind[k] && GO->Enabled;
+				}
+			}
+		}
+		for (int k = 0; k < 3 && !NM->Building; k++)
+		{
+			Have[k] += NM->Usage == Kind[k] ? CT->UnitAmount[u] : 0;
+		}
+	}
+	sprintf( Text, "guns: %d depots, %d ready; mortars %d of %d, howitzers %d of %d, cannons %d of %d; available %d%d%d; %d soldiers",
+		Depots, Ready, Have[0], GunsWanted( CT, SupMortID, Men ), Have[1], GunsWanted( CT, MortiraID, Men ),
+		Have[2], GunsWanted( CT, PushkaID, Men ), Open[0], Open[1], Open[2], Men );
+}
+
 //Work for the depots, those of the forward base first
 static void Artillery( City* CT )
 {
@@ -1672,7 +1713,7 @@ static void Artillery( City* CT )
 		for (int i = 0; i < NU; i++)
 		{
 			OneObject* OB = Units[i] != 0xFFFF ? Group[Units[i]] : NULL;
-			if (!OB || OB->NNUM != NI || OB->Sdoxlo || !OB->NewBuilding || !OB->Ready || OB->newMons->Usage != ArtDepoID)
+			if (!OB || OB->NNUM != NI || OB->Sdoxlo || !OB->NewBuilding || !OB->Ready || !IsDepot( OB->newMons ))
 			{
 				continue;
 			}
@@ -1714,7 +1755,7 @@ static void Depots( City* CT )
 	int Have = 0;
 	for (int u = 0; u < NT->NMon && u < 2048; u++)
 	{
-		if (NT->Mon[u]->newMons->Building && NT->Mon[u]->newMons->Usage == ArtDepoID)
+		if (NT->Mon[u]->newMons->Building && IsDepot( NT->Mon[u]->newMons ))
 		{
 			Have += CT->UnitAmount[u];
 			Depot = BuiltByPeasants( CT, word( u ) ) && !NT->Mon[u]->ManualDisable ? u : Depot;

@@ -108,8 +108,8 @@ Menschen in Wellen an. Die Pause gilt für alle gemeinsam.
 - **Laden:** Nach dem Laden eines Spielstands sind es zunächst 5 Minuten.
 
 Gezählt werden Spieltakte (3500 je Minute). Bei anderer Spielgeschwindigkeit
-dauert es entsprechend länger oder kürzer. Gegen andere Computerspieler gibt es
-keine Pausen. Die Länge lässt sich im Einzelspieler ändern: Datei
+dauert es entsprechend länger oder kürzer. Gegen andere Computerspieler
+kämpfen die Armeen auf dem Landweg auch in der Pause weiter. Die Länge lässt sich im Einzelspieler ändern: Datei
 `ai_general.cfg` im Spielordner mit der Zeile `pause=20` (Minuten, 0 = aus).
 
 ## Artillerie und Belagerung (ab 1.42-ai17)
@@ -191,7 +191,7 @@ Spielordner:
 In Klammern steht die Stärke, danach der Ort in Kartenfeldern zu 256 Pixeln.
 Alle 1500 Takte folgt eine Übersicht mit Truppen, Mix und Wirtschaft (Bauern
 ohne Arbeit, Baustellen, untätige Kasernen, Vorräte) und Flotte (`navy:`,
-Schiffe, Forschung, Türme) und zum Stützpunkt (`base:`), in Not auch zur Stadt (`town:`), dazu
+Schiffe, Forschung, Türme), Artillerie (`guns:`, vorhanden und gewünscht) und zum Stützpunkt (`base:`), in Not auch zur Stadt (`town:`), dazu
 Beginn und Ende der Wellen (`waves:`). Die Datei darf
 jederzeit gelöscht werden.
 

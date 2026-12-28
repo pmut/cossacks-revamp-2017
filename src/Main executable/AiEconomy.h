@@ -63,5 +63,6 @@ int AIE_RestartSite( OneObject* Site );
 //One line for ai_general.log
 void AIE_Report( City* CT, char* Text );
 void AIE_ReportNavy( City* CT, char* Text );
+void AIE_ReportGuns( City* CT, char* Text );
 
 #endif

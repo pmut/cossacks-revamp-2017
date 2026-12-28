@@ -107,9 +107,10 @@ static bool TruceFresh = true;          //first look at this game
 static int PauseWish = kPauseMinutes;   //from ai_general.cfg
 static int AttackUnits[8], AttackTick[8]; //soldiers on the attack against humans
 static bool OnlyHumans[8];              //no other enemies left
+static bool AnyHuman[8];                //at least one enemy is a human player
 static int CalledBack[8];               //begin of the pause in which the armies were
 #define AIG_MAXBAD 12
-static int BadPlace[8][AIG_MAXBAD], BadUntil[8][AIG_MAXBAD];
+static int BadPlace[8][AIG_MAXBAD], BadUntil[8][AIG_MAXBAD], BadArea[8][AIG_MAXBAD];
 
 //-------------------------------------------------------------------------//
 
@@ -207,6 +208,7 @@ void AIG_Reset( byte NI )
 	AttackUnits[NI] = 0;
 	AttackTick[NI] = -1;
 	OnlyHumans[NI] = false;
+	AnyHuman[NI] = false;
 	CalledBack[NI] = -1;
 	ReadConfig();
 }
@@ -268,6 +270,10 @@ static int ValueOf( OneObject* OB )
 	if (!NM->Building || NM->Wall)
 	{
 		return 0;
+	}
+	if (NM->ArtDepo)
+	{//Has no USAGE of its own
+		return NM->Capture ? 50 : 17;
 	}
 	int V;
 	switch (NM->Usage)
@@ -525,11 +531,11 @@ static bool Pausing( int NI )
 	return Truce.State == AIG_PAUSE && AIG_Active( byte( NI ) );
 }
 
-//The same for everything that goes against all enemies at once: landings,
-//raids, the fleet. Not while there are other enemies than humans.
+//The same for landings, raids and the fleet. They rest altogether, even if
+//there are computer players among the enemies: on land they go on fighting.
 static bool AllPause( int NI )
 {
-	return Pausing( NI ) && OnlyHumans[NI];
+	return Pausing( NI ) && AnyHuman[NI];
 }
 
 //Belongs the place an army attacks to a human player?
@@ -656,9 +662,11 @@ static void CollectSpots( byte NI )
 	}
 	NSpots[NI] = N;
 	OnlyHumans[NI] = N > 0;
+	AnyHuman[NI] = false;
 	for (int i = 0; i < N; i++)
 	{
 		OnlyHumans[NI] = OnlyHumans[NI] && ( !SP[i].Building || SP[i].Human );
+		AnyHuman[NI] = AnyHuman[NI] || ( SP[i].Building && SP[i].Human );
 	}
 }
 
@@ -1263,7 +1271,7 @@ void AIG_City( City* CT )
 	{
 		In.Armies = Far;
 		In.NArmies = NF;
-		In.Peace = In.Peace || AllPause( NI );
+		In.Peace = In.Peace || ( Pausing( NI ) && OnlyHumans[NI] );
 		AIG_ThinkAway( B, In, FarOrd );
 	}
 	AttackUnits[NI] = CountAttackers( NI, Arm, NA ) + CountAttackers( NI, Front, NB ) + CountAttackers( NI, Far, NF );
@@ -1277,6 +1285,8 @@ void AIG_City( City* CT )
 		AIE_Report( CT, t );
 		LogLine( NI, t );
 		AIE_ReportNavy( CT, t );
+		LogLine( NI, t );
+		AIE_ReportGuns( CT, t );
 		LogLine( NI, t );
 		int Units = 0;
 		int Power = 0;
@@ -1402,7 +1412,9 @@ bool AIG_IsBadBeach( City* CT, int Place )
 {
 	for (int i = 0; i < AIG_MAXBAD; i++)
 	{
-		if (BadUntil[CT->NI][i] > tmtmt && BadPlace[CT->NI][i] == Place)
+		const int Bad = BadPlace[CT->NI][i];
+		if (BadUntil[CT->NI][i] > tmtmt && Bad >= 0 && Bad < NCost
+			&& AIG_Dist( COSTPL[Bad].xc - COSTPL[Place].xc, COSTPL[Bad].yc - COSTPL[Place].yc ) <= BadArea[CT->NI][i])
 		{
 			return true;
 		}
@@ -1424,6 +1436,9 @@ void AIG_BadBeach( City* CT, int Place, OneObject* Ferry, int Phase )
 	}
 	BadPlace[NI][Slot] = Place;
 	BadUntil[NI][Slot] = tmtmt + 8000;
+	//At home something is built along the shore: the next place is no better.
+	//Units of 16 pixels.
+	BadArea[NI][Slot] = Phase ? 24 : 96;
 	if (( COSTPL[Place].xc >> 4 ) == BeachX[NI] && ( COSTPL[Place].yc >> 4 ) == BeachY[NI])
 	{//Then the others need not come here either
 		BeachTick[NI] = -1;
@@ -1589,7 +1604,7 @@ bool AIG_WaveSails( City* CT, int Loaded, int All, int Men, int Waited )
 	//with pauses between the waves each of them has to count
 	int Fleet = AIG_FerriesWanted( CT );
 	Fleet = Fleet > All ? Fleet : All;
-	const bool Waves = Truce.Length > 0 && OnlyHumans[NI];
+	const bool Waves = Truce.Length > 0 && AnyHuman[NI];
 	int Need = Held ? 2 : 4;
 	Need = Waves && Fleet * 3 / 4 > Need ? Fleet * 3 / 4 : Need;
 	Need = Need > Fleet ? Fleet : Need;
