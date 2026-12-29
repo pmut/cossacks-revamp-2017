@@ -31,6 +31,7 @@
 #include "AiEconomy.h"
 #include "AiOutpost.h"
 #include "AiRefuge.h"
+#include "AiHelp.h"
 
 extern int PeaceTimeLeft;
 void CheckArmies( City* CT );
@@ -5925,8 +5926,9 @@ static void FerryLink( Brigade* BR )
 			{
 				//Some peasants in every ferry until there are enough: they build
 				//the base on the other side
+				int hx, hy;
 				OneObject* UNI = Flight ? AIR_NextPassenger( CT )
-					: ( Peasants < 7 && AIG_Embarking( CT ) ? AIO_NextPioneer( CT ) : NULL );
+					: ( Peasants < 7 && AIG_Embarking( CT ) && !AIH_Beach( CT->NI, &hx, &hy ) ? AIO_NextPioneer( CT ) : NULL );
 				if ( UNI )
 				{
 					Peasants++;

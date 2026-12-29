@@ -69,12 +69,13 @@ Unless noted otherwise, they apply to random maps.
 - **Waves with pauses:** 15 minutes of rest after a large attack, adjustable
 - **Adjustable strength:** a slider in the game (key `Y`), plus an adjustment to you: weaker if you are far behind, stronger if you are far ahead
 - **Flight and a new town** when the old one cannot be held, by ferry if need be
-- **Alliances** with computer players during the game, for gold or other resources (key `L`), only if the balance is kept
+- **Alliances** with computer players during the game, for gold or other resources (key `L`), only if the balance is kept; an overview shows who is allied with whom, and a **call for help** makes your allies send soldiers
 - Weak computer players unite against one who is much stronger
 
 ### Bug fixes and interface
 
 - Danger check, raids and army strength work again; towers and raids are aimed at the real enemies (also in missions)
+- Crash on large maps fixed: with more than 65,536 trees and stones the game mixed up its list when a building was placed
 - Dead armies no longer block new ones, so crowds of idle troops outside barracks are gone
 - Resource bar with digit grouping (1.234.567), readable up to 100 million and more
 - `ai_general.log` shows what the computer players decide, and why

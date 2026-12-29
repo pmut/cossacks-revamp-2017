@@ -56,6 +56,10 @@ This explains the well-known weaknesses:
 - **Fleets instead of single ships:** Warships wait in the port until at least 5 are
   together.
 
+- **Crash with many trees (`NewAI.cpp`, since 1.42-ai25):** The map of trees and stones cut the
+  number of an object to 16 bits. With more than 65,536 of them it read a wrong or empty entry when a
+  building was placed. The same mistake was in `Mine.cpp`; there it only affected the display.
+
 ### 2. The general and its helpers
 
 | File | Task |
@@ -66,6 +70,7 @@ This explains the well-known weaknesses:
 | `AiOutpost.cpp` | Forward bases. |
 | `AiRefuge.cpp` | Flight and a new town. |
 | `AiAlliance.cpp` | Alliances. |
+| `AiHelp.cpp` | Troops for an ally who has called for help. |
 | `AiBalance.cpp` | Strength of the computer players: slider and adjustment. |
 
 The rules are described in [GENERAL.md](GENERAL.md). All of this belongs to the

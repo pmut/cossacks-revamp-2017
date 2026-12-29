@@ -35,7 +35,14 @@ void AIA_Strengths( int* S );
 //Can there be alliances in this game?
 bool AIA_Possible();
 
-//Executes game command 98. Kind 0: offer, 1: give notice
+//Minutes until he leaves his allies, 0 = no notice given
+int AIA_Ending( byte NI );
+//"computer 3" or "player 1"
+void AIA_Name( int NI, char* Out );
+//A message for this nation and its friends only, and for the log
+void AIA_Tell( int NI, const char* Text );
+
+//Executes game command 98. Kind 0: offer, 1: give notice, 2: call for help
 void DoCmdAlliance( byte NI, byte Kind, byte With, byte Res );
 //A computer player proposes an alliance (LLM adviser). Computers accept or
 //refuse at once, a human player gets an offer at half price for some minutes.

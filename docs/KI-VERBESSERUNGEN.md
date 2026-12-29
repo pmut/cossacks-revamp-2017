@@ -80,6 +80,10 @@ Daraus entstehen die bekannten Schwächen:
   bekämpfen weiterhin Feinde in Reichweite. Kann sich ein Computerspieler nie
   5 Schiffe leisten, bleiben seine Schiffe zur Verteidigung am Hafen.
 
+- **Absturz bei vielen Bäumen** (`NewAI.cpp`, ab 1.42-ai25): Die Karte der Bäume und Steine kürzte die
+  Nummer eines Objekts auf 16 Bit. Bei mehr als 65.536 Objekten las sie beim Setzen eines Gebäudes einen
+  falschen oder leeren Eintrag. Derselbe Fehler steckte in `Mine.cpp`, dort nur in der Anzeige.
+
 ### Militärische Führung: der General (ab 1.42-ai11)
 
 Auf Zufallskarten führt jetzt ein „General“ die Truppen jedes
@@ -104,7 +108,7 @@ Zwischen Skript und Engine liegen jetzt vier Stellschrauben pro Computerspieler:
 | 2 | `target` | 0 = nächster Feind, 1–7 = Nation (Wert − 1) bevorzugen | Armeen suchen zuerst Ziele bei der Stadt dieser Nation. |
 | 3 | `armysize` | 1–4 | Armeen sammeln das x-Fache der üblichen Größe, bevor sie losziehen. |
 
-Die Stärke der Computerspieler (Regler und Anpassung) liegt in einem eigenen Modul, `AiBalance.cpp`.
+Die Stärke der Computerspieler (Regler und Anpassung) liegt in einem eigenen Modul, `AiBalance.cpp`, die Hilfe für Verbündete in `AiHelp.cpp`.
 
 Ohne äußere Hilfe steht alles auf 0. Dann wirkt nur `military` nach einer festen
 Regel: Der kleinste der sechs Vorräte entscheidet (ab 15.000 ×2, ab 40.000 ×3,

@@ -814,7 +814,7 @@ void CmdAiDirective( byte NI, byte Param, int Value )
 }
 
 //Alliances (AiAlliance.cpp). Kind 0: offer one to With and pay with Res,
-//1: give notice
+//1: give notice, 2: call the allies for help
 void CmdAlliance( byte NI, byte Kind, byte With, byte Res )
 {
 	ExBuf[EBPos] = 98;

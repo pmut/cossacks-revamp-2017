@@ -118,6 +118,9 @@ vorbei: Eine Sperre aus Kriegsschiffen wirkt.
 
 Taste **`L`** oder „Alliances (L)“ im Menü oben in der Bildmitte.
 
+Oben steht jede Nation mit Farbe, Verhältnis zu dir (`ALLY` oder `Enemy`), ihren Verbündeten und
+ihrer Stärke. Ein Klick auf eine Zeile wählt den Computerspieler aus.
+
 1. Computerspieler auswählen. Der Farbbalken zeigt, wer gemeint ist.
 2. Rohstoff wählen, mit dem du bezahlst.
 3. **Form alliance** klicken. Bezahlt wird sofort.
@@ -128,6 +131,9 @@ Taste **`L`** oder „Alliances (L)“ im Menü oben in der Bildmitte.
   stärkste übrige Gegner, oder wenn kein Gegner übrig bliebe.
 - **End alliance** beendet das Bündnis nach einer Minute. Dieser Partner nimmt
   dann 15 Minuten kein Angebot von dir an.
+- **Call for help** ruft alle verbündeten Computerspieler. Wer Soldaten übrig hat, schickt sie zu
+  deinem am stärksten bedrohten Gebäude, zu Fuß oder mit Fähren. Über See dauert das einige Minuten:
+  rufe früh. Einmal pro Minute möglich, nicht in der Friedenszeit.
 - **Computer verbünden sich auch gegen dich:** wenn du 3 Minuten lang deutlich
   stärker bist als zwei von ihnen, die miteinander verfeindet sind.
 

@@ -51,6 +51,7 @@
 #include "AiBalance.h"
 #include "AiOutpost.h"
 #include "AiRefuge.h"
+#include "AiHelp.h"
 #include "LlmCore.h"
 
 extern City CITY[8];
@@ -104,6 +105,7 @@ static int SeaUnits[8];                 //those of AttackUnits who are still at 
 static int NoBeachSince[8];             //no place for a base found since, or -1
 static int Escort[8];                   //percent of the fleet at the landing place
 static bool AtFront[8][AIG_MAXARMIES];  //belongs to the forward base
+static bool Helps[8][AIG_MAXARMIES];    //protects an allied player (AiHelp.cpp)
 static int GunsNear[8][AIG_MAXARMIES];  //all guns around an army
 static int MortarsNear[8][AIG_MAXARMIES]; //those that outrange towers
 static int SiegeTick[8][AIG_MAXARMIES], SiegeX[8][AIG_MAXARMIES], SiegeY[8][AIG_MAXARMIES];
@@ -206,6 +208,7 @@ void AIG_Reset( byte NI )
 	NoBeachSince[NI] = -1;
 	Escort[NI] = 0;
 	memset( AtFront[NI], 0, sizeof( AtFront[NI] ) );
+	memset( Helps[NI], 0, sizeof( Helps[NI] ) );
 	memset( BadUntil[NI], 0, sizeof( BadUntil[NI] ) );
 	memset( GunsNear[NI], 0, sizeof( GunsNear[NI] ) );
 	memset( MortarsNear[NI], 0, sizeof( MortarsNear[NI] ) );
@@ -215,6 +218,7 @@ void AIG_Reset( byte NI )
 	AIE_Reset( NI );
 	AIO_Reset( NI );
 	AIR_Reset( NI );
+	AIH_Reset( NI );
 	memset( &Truce, 0, sizeof( Truce ) );
 	Truce.Quiet = -1;
 	TruceFresh = true;
@@ -1027,20 +1031,26 @@ static void UpdateEmbark( City* CT, const AigArmy* Arm, int NA )
 	//A few raiders do not hold up a large army
 	const bool Danger = Fighting * 4 > HomeUnits[NI];
 	bool Go = Embark[NI];
+	int hx, hy;
+	const bool Help = AIH_Beach( byte( NI ), &hx, &hy );
 	int Need = 60 + ( tmtmt / 1000 > 60 ? 60 : tmtmt / 1000 );
 	if (AIO_Held( byte( NI ) ))
 	{//Reinforcements for a base that stands
 		Need = 45;
 	}
-	if (!Go)
+	if (Help)
+	{//Somebody has called for help: at once, and nobody else goes on board
+		Go = AIH_Wanted( byte( NI ) );
+	}
+	else if (!Go)
 	{
 		//If the sea belongs to the enemy, the ferries would be sunk at the pier.
 		//But nobody waits for better times forever.
 		Go = HomeUnits[NI] >= Need && ( !AIE_SeaTooDangerous( CT ) || tmtmt / ( 2 * kMinute ) % 4 == 0 );
 	}
 	if (HomeUnits[NI] < 15 || Danger || PeaceTimeLeft || OverseasSince[NI] < 0
-		|| ( AllPause( NI ) && AIG_TruceLeft( &Truce, tmtmt ) > kBoarding )
-		|| AID_Stance( byte( NI ) ) == 1)
+		|| ( !Help && AllPause( NI ) && AIG_TruceLeft( &Truce, tmtmt ) > kBoarding )
+		|| ( !Help && AID_Stance( byte( NI ) ) == 1 ))
 	{
 		Go = false;
 	}
@@ -1107,6 +1117,8 @@ void AIG_City( City* CT )
 	static int OX[AIG_MAXOWN], OY[AIG_MAXOWN];
 	static AigArmy Front[AIG_MAXARMIES];
 	static AigOrder FrontOrd[AIG_MAXARMIES];
+	static AigArmy Aid[AIG_MAXARMIES];
+	static AigOrder AidOrd[AIG_MAXARMIES];
 
 	CollectSpots( byte( NI ) );
 	UpdateOverseas( CT );
@@ -1127,18 +1139,45 @@ void AIG_City( City* CT )
 	int NA = 0;
 	int NF = 0;
 	int NB = 0;
+	int NH = 0;
 	int bx = 0;
 	int by = 0;
+	int ax = 0;
+	int ay = 0;
 	AIO_Find( CT );
 	const bool HasBase = AIO_Place( byte( NI ), &bx, &by );
 	const bool SeaBase = AIO_Sea( byte( NI ) );
 	const int BaseTop = HasBase ? AIG_TopAt( bx, by ) : -1;
+	const bool HasAid = AIH_Place( byte( NI ), &ax, &ay );
+	const bool SeaAid = AIH_Sea( byte( NI ) );
+	const int AidTop = HasAid ? AIG_TopAt( ax, ay ) : -1;
 	for (int i = 0; i < MaxArm && i < AIG_MAXARMIES; i++)
 	{
 		AI_Army* AR = CT->ARMS + i;
 		Led[NI][i] = Leadable( CT, AR );
 		//Who belongs to the forward base?
 		const bool There = HasBase && Ordinary( AR ) && AIG_Linked( AR->TopPos, BaseTop );
+		//Who protects a friend? Whoever landed on his island, or was sent there
+		if (!HasAid || !Ordinary( AR ) || !AIG_Linked( AR->TopPos, AidTop ))
+		{
+			Helps[NI][i] = false;
+		}
+		else if (SeaAid && !Led[NI][i] && !There)
+		{
+			Helps[NI][i] = true;
+		}
+		if (Helps[NI][i])
+		{
+			AtFront[NI][i] = false;
+			Away[NI][i] = SeaAid;
+			Led[NI][i] = true;
+			ArmyStats( AR, &Aid[NH] );
+			Aid[NH].Id = i;
+			Aid[NH].X = AR->x >> 8;
+			Aid[NH].Y = AR->y >> 8;
+			NH++;
+			continue;
+		}
 		if (!There)
 		{
 			AtFront[NI][i] = false;
@@ -1268,6 +1307,55 @@ void AIG_City( City* CT )
 	}
 	AIG_Think( B, In, Ord );
 	UpdateEmbark( CT, Arm, NA );
+	int AidUnits = 0;
+	int AidArrived = 0;
+	bool AidThought = false;
+	for (int i = 0; i < NH; i++)
+	{
+		AidUnits += Aid[i].Units;
+		AidArrived += AIG_Dist( Aid[i].X - ax, Aid[i].Y - ay ) <= 14 ? Aid[i].Units : 0;
+	}
+	if (NH && AIH_Active( byte( NI ) ))
+	{//The buildings of the friend are protected like the own ones
+		static int HX[AIG_MAXOWN], HY[AIG_MAXOWN];
+		AigInput Friend = In;
+		Friend.Armies = Aid;
+		Friend.NArmies = NH;
+		Friend.RallyX = Friend.HomeX = ax;
+		Friend.RallyY = Friend.HomeY = ay;
+		Friend.OwnX = HX;
+		Friend.OwnY = HY;
+		Friend.NOwn = AIH_Buildings( byte( NI ), HX, HY, AIG_MAXOWN );
+		Friend.Front = 1;
+		Friend.Hold = 1;
+		Friend.MayBase = 0;
+		Friend.WallX = -1;
+		const int Wait = B->WaitFront;
+		AIG_Think( B, Friend, AidOrd );
+		B->WaitFront = Wait;
+		AidThought = true;
+	}
+	AIH_Step( CT, HomePower[NI], AidUnits, AidArrived );
+	if (AIH_Wanted( byte( NI ) ) && !AIH_Sea( byte( NI ) ) && !In.Peace)
+	{//On foot: whole armies that have nothing else to do
+		for (int i = 0; i < NA && AIH_Wanted( byte( NI ) ); i++)
+		{
+			AigArmyState* St = &B->Army[Arm[i].Id];
+			if (St->State != AIG_GATHER || Ord[i].MergeInto >= 0 || Arm[i].Units < 20
+				|| !AIH_Place( byte( NI ), &ax, &ay ))
+			{
+				continue;
+			}
+			Helps[NI][Arm[i].Id] = true;
+			St->X = ax;
+			St->Y = ay;
+			AidUnits += Arm[i].Units;
+			AIH_Sent( byte( NI ), Arm[i].Units );
+			AIH_Step( CT, HomePower[NI], AidUnits, AidArrived );
+		}
+	}
+	int sx, sy;
+	const bool Rescue = AIH_Beach( byte( NI ), &sx, &sy );
 	if (B->SiteWish)
 	{
 		B->SiteWish = 0;
@@ -1281,7 +1369,7 @@ void AIG_City( City* CT )
 			AIO_Pause( byte( NI ), 5000 );
 		}
 	}
-	else if (Embark[NI] && OverseasSince[NI] >= 0 && AIO_MayPlan( byte( NI ) ))
+	else if (Embark[NI] && !Rescue && OverseasSince[NI] >= 0 && AIO_MayPlan( byte( NI ) ))
 	{//The place is chosen before the ferries are full: the fleet goes ahead
 		int Ferry = FirstFerry( CT );
 		if (Ferry >= 0)
@@ -1325,7 +1413,7 @@ void AIG_City( City* CT )
 		for (int i = 0; i < NA; i++)
 		{
 			AigArmyState* St = &B->Army[Arm[i].Id];
-			if (St->State == AIG_GATHER && Ord[i].MergeInto < 0 && Arm[i].Units >= 36 && !In.Peace
+			if (St->State == AIG_GATHER && !Helps[NI][Arm[i].Id] && Ord[i].MergeInto < 0 && Arm[i].Units >= 36 && !In.Peace
 				&& AID_Stance( byte( NI ) ) != 1 && AIG_Dist( Arm[i].X - RallyX[NI], Arm[i].Y - RallyY[NI] ) <= 7)
 			{
 				AtFront[NI][Arm[i].Id] = true;
@@ -1343,7 +1431,7 @@ void AIG_City( City* CT )
 	}
 	SeaUnits[NI] = 0;
 	AttackUnits[NI] = CountAttackers( NI, Arm, NA ) + CountAttackers( NI, Front, NB ) + CountAttackers( NI, Far, NF );
-	if (SeaBase && AnyHuman[NI] && HumanAt( NI, bx, by ) && !AIR_Sea( byte( NI ) ))
+	if (SeaBase && !Rescue && AnyHuman[NI] && HumanAt( NI, bx, by ) && !AIR_Sea( byte( NI ) ))
 	{//A landing is one attack from the first ferry to the last: the pause does
 		//not begin while the second crossing is on its way
 		SeaUnits[NI] = AIG_MenAtSea( CT );
@@ -1392,6 +1480,11 @@ void AIG_City( City* CT )
 			sprintf( t, "waves: pause, %d ticks left", AIG_TruceLeft( &Truce, tmtmt ) );
 			LogLine( NI, t );
 		}
+		AIH_Report( CT, t );
+		if (t[0])
+		{
+			LogLine( NI, t );
+		}
 		AIR_Report( CT, t );
 		if (t[0])
 		{
@@ -1419,6 +1512,14 @@ void AIG_City( City* CT )
 		{
 			AIG_MergeArmies( CT, FarOrd[i].MergeInto, Far[i].Id );
 			Led[NI][Far[i].Id] = false;
+		}
+	}
+	for (int i = 0; i < NH && AidThought; i++)
+	{
+		if (AidOrd[i].MergeInto >= 0 && !AIG_InBattle( CT->ARMS + Aid[i].Id ))
+		{
+			AIG_MergeArmies( CT, AidOrd[i].MergeInto, Aid[i].Id );
+			Led[NI][Aid[i].Id] = false;
 		}
 	}
 	for (int i = 0; i < NB; i++)
@@ -1699,12 +1800,24 @@ static int CountFerries( int NI )
 bool AIG_WaveSails( City* CT, int Loaded, int All, int Men, int Waited )
 {
 	int NI = CT->NI;
-	if (AllPause( NI ) && !AIR_Sea( byte( NI ) ))
+	int hx, hy;
+	const bool Rescue = AIH_Beach( byte( NI ), &hx, &hy ) && !AIR_Sea( byte( NI ) );
+	if (AllPause( NI ) && !Rescue && !AIR_Sea( byte( NI ) ))
 	{//On board already, but not yet
 		return false;
 	}
 	if (WaveTick[NI] >= 0 && tmtmt >= WaveTick[NI] && tmtmt - WaveTick[NI] < 400)
 	{
+		return true;
+	}
+	if (Rescue)
+	{//Help comes early or not at all
+		if (Loaded < All && Waited < 500)
+		{
+			return false;
+		}
+		WaveTick[NI] = tmtmt;
+		AIH_Sent( byte( NI ), Men );
 		return true;
 	}
 	const bool Held = AIO_Held( byte( NI ) );
@@ -1742,6 +1855,11 @@ bool AIG_WaveSails( City* CT, int Loaded, int All, int Men, int Waited )
 int AIG_FleetHome( City* CT )
 {
 	int NI = CT->NI;
+	int hx, hy;
+	if (AIH_Beach( byte( NI ), &hx, &hy ))
+	{
+		return -1;
+	}
 	if (!AllPause( NI ) || AIG_TruceLeft( &Truce, tmtmt ) <= kBoarding)
 	{//The warships put to sea before the ferries
 		return -1;
@@ -1783,7 +1901,7 @@ int AIG_FleetGoal( City* CT, Brigade* BR )
 	{
 		return Home;
 	}
-	if (!AIG_Active( byte( NI ) ) || !AIO_Beach( byte( NI ), &bx, &by ))
+	if (!AIG_Active( byte( NI ) ) || ( !AIH_Beach( byte( NI ), &bx, &by ) && !AIO_Beach( byte( NI ), &bx, &by ) ))
 	{
 		return -1;
 	}
@@ -1872,6 +1990,12 @@ int AIG_LandingPlace( City* CT, OneObject* Ferry, int Waited )
 		AigInput Near;
 		CoastInput( CT, &Near );
 		return AIG_ChooseCoast( Near, 0, CollectCoast( CT, Ferry ), NCost, 0, bx, by, Waited > 2500 ? 40 : ( Waited > 800 ? 26 : 14 ) );
+	}
+	if (AIH_Beach( byte( NI ), &bx, &by ))
+	{//A friend has called
+		AigInput Near;
+		CoastInput( CT, &Near );
+		return AIG_ChooseCoast( Near, 0, CollectCoast( CT, Ferry ), NCost, 0, bx, by, Waited > 2500 ? 40 : 20 );
 	}
 	if (CT->Difficulty)
 	{
@@ -1983,6 +2107,7 @@ void AIG_ArmyCreated( City* CT, int Id )
 	AIG_NewArmy( &Brain[CT->NI], Id, tmtmt );
 	SentState[CT->NI][Id] = -1;
 	AtFront[CT->NI][Id] = false;
+	Helps[CT->NI][Id] = false;
 	Led[CT->NI][Id] = false; //until the next AIG_City
 }
 

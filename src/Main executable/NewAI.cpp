@@ -109,9 +109,12 @@ void CreateInfoMap()
 			int* spr = SpRefs[ofst];
 			for (int i = 0; i < N; i++)
 			{
-				word SID = spr[i];
+				//BUGFIX: was a word. Large maps have more than 65536 trees and stones.
+				int SID = spr[i];
+				if (SID < 0 || SID >= MaxSprt)continue;
 				OneSprite* OS = &Sprites[SID];
 				SprGroup* SG = OS->SG;
+				if (!OS->Enabled || !SG)continue;
 				ObjCharacter* OC = &SG->ObjChar[OS->SGIndex];
 				if (OC->ResType == TreeID)NTrees++;
 				if (OC->ResType == StoneID)NStones++;
@@ -158,7 +161,7 @@ void RenewInfoMap( int x, int y )
 		{
 			int sx = x + dx;
 			int sy = y + dy;
-			if (sx >= 0 && sy >= 0)
+			if (sx >= 0 && sy >= 0 && sx < VAL_SPRNX && sy < VAL_SPRNX)
 			{
 				int ofst = sx + sy*VAL_SPRNX;
 				byte ms = InfoMap[ofst];
@@ -171,9 +174,12 @@ void RenewInfoMap( int x, int y )
 				int* spr = SpRefs[ofst];
 				for (int i = 0; i < N; i++)
 				{
-					word SID = spr[i];
+					//BUGFIX: was a word, which led to an unused entry and a crash
+					int SID = spr[i];
+					if (SID < 0 || SID >= MaxSprt)continue;
 					OneSprite* OS = &Sprites[SID];
 					SprGroup* SG = OS->SG;
+					if (!OS->Enabled || !SG)continue;
 					ObjCharacter* OC = &SG->ObjChar[OS->SGIndex];
 					if (OC->ResType == TreeID)NTrees++;
 					if (OC->ResType == StoneID)NStones++;

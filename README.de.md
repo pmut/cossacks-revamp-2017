@@ -69,12 +69,13 @@ Wenn nicht anders angegeben, gelten sie auf Zufallskarten.
 - **Wellen mit Pausen:** 15 Minuten Ruhe nach einem großen Angriff, einstellbar
 - **Einstellbare Stärke:** ein Regler im Spiel (Taste `Y`), dazu eine Anpassung an dich: schwächer, wenn du weit zurückliegst, stärker, wenn du weit voraus bist
 - **Flucht und Neugründung**, wenn die Stadt nicht zu halten ist, notfalls per Fähre
-- **Bündnisse** mit Computerspielern im laufenden Spiel, gegen Gold oder andere Rohstoffe (Taste `L`), nur bei gewahrtem Gleichgewicht
+- **Bündnisse** mit Computerspielern im laufenden Spiel, gegen Gold oder andere Rohstoffe (Taste `L`), nur bei gewahrtem Gleichgewicht; eine Übersicht zeigt, wer mit wem verbündet ist, und auf einen **Hilferuf** schicken Verbündete Soldaten
 - Schwache Computerspieler verbünden sich gegen einen deutlich stärkeren
 
 ### Fehlerkorrekturen und Bedienung
 
 - Gefahrenprüfung, Überfälle und Armeestärke funktionieren wieder; Türme und Überfälle richten sich gegen die echten Feinde (auch in Missionen)
+- Absturz auf großen Karten behoben: Bei mehr als 65.536 Bäumen und Steinen geriet beim Setzen eines Gebäudes die Liste durcheinander
 - Gefallene Armeen blockieren keine neuen mehr, die untätigen Haufen vor den Kasernen sind weg
 - Rohstoffleiste mit Tausenderpunkten (1.234.567), lesbar auch über 100 Millionen
 - `ai_general.log` zeigt, was die Computerspieler entscheiden und warum

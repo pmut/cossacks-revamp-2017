@@ -293,6 +293,7 @@ void CreateAreas() {
 	for (int i = 0; i < MAXSPR; i++) {
 		OneSprite* OS = &Sprites[i];
 		SprGroup* SG = OS->SG;
+		if (!SG)continue; //never used
 		ObjCharacter* OC = &SG->ObjChar[OS->SGIndex];
 		if (OC->IntResType < 8) {
 			byte imp = 0;
@@ -318,6 +319,7 @@ void CreateAreas() {
 	for (int i = 0; i < MAXSPR; i++) {
 		OneSprite* OS = &Sprites[i];
 		SprGroup* SG = OS->SG;
+		if (!SG)continue; //never used
 		ObjCharacter* OC = &SG->ObjChar[OS->SGIndex];
 		if (OC->IntResType < 8) {
 			int xx = OS->x >> 6;

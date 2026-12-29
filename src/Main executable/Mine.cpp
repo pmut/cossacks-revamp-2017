@@ -1170,7 +1170,7 @@ void EnumerateScreenSprites( SprInf* SPI )
 				int* SPRF = SpRefs[cell];
 				for (int i = 0; i < NSP; i++)
 				{
-					word ID = SPRF[i];
+					int ID = SPRF[i]; //BUGFIX: was a word
 					OneSprite* OS = &Sprites[ID];
 					if (OS->Enabled)SPI( OS );
 				};

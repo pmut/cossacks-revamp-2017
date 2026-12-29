@@ -42,6 +42,7 @@
 #include "PlayerInfo.h"
 #include "AiAlliance.h"
 #include "AiBalance.h"
+#include "AiHelp.h"
 extern PlayerInfo PINFO[8];
 
 extern const int kMinorMessageDisplayTime;
@@ -7038,8 +7039,10 @@ void ProcessRESSEND()
 
 //----------------------------- Alliances -----------------------------//
 //The rules are in AiAlliance.cpp; this dialog only asks and sends commands
-#define AllyLX 520
+#define AllyLX 520                      //window "Strength"
 #define AllyLY 215
+#define AlliesLX 696
+#define AlliesRow 22
 bool ALLYMODE = false;
 bool STRENGTHMODE = false;
 static bool AllyOpen = false;
@@ -7052,6 +7055,9 @@ static int AllyCurWith = -1;            //nation
 static int AllyCurRes = GoldID;
 static AiaOffer AllyOffer;
 static int AllyAsked = 0;               //time of the last question
+static byte AllyRow[8];                 //the other nations that are alive
+static int AllyRows = 0;
+static int AllyPower[8];
 void CmdAlliance( byte NI, byte Kind, byte With, byte Res );
 void Xbar( int x, int y, int lx, int ly, byte c );
 void CBar( int x, int y, int Lx, int Ly, byte c );
@@ -7080,18 +7086,50 @@ static void AllyButton( int x, int y, char* Text, int Result )
 	B->UserParam = Result;
 }
 
+static int AlliesLY()
+{
+	return 58 + AllyRows * AlliesRow + 172;
+}
+
+//Everybody else who is alive. Returns true if the list has changed.
+static bool ListAllies()
+{
+	byte Row[8];
+	int N = 0;
+	for (int i = 0; i < 7; i++)
+	{
+		if (i != NatRefTBL[MyNation] && AIA_Alive( byte( i ) ))
+		{
+			Row[N++] = byte( i );
+		}
+	}
+	if (N == AllyRows && !memcmp( Row, AllyRow, N ))
+	{
+		return false;
+	}
+	memcpy( AllyRow, Row, N );
+	AllyRows = N;
+	return true;
+}
+
+static char* AllyLevel( int NI )
+{
+	static char* Level[4] = { "easy", "normal", "hard", "very hard" };
+	return Level[CITY[NI].Difficulty > 3 ? 3 : CITY[NI].Difficulty];
+}
+
 static void CreateAllianceDialog()
 {
 	ALLYDLG.CloseDialogs();
 	ClearKeyStack();
 	KeyPressed = 0;
 	LastKey = 0;
-	int X0 = ( RealLx - AllyLX ) / 2;
-	int Y0 = ( RealLy - AllyLY ) / 2;
+	int X0 = ( RealLx - AlliesLX ) / 2;
+	int Y0 = ( RealLy - AlliesLY() ) / 2;
 	const byte Me = NatRefTBL[MyNation];
-	static char* Level[4] = { "easy", "normal", "hard", "very hard" };
+	const int YC = Y0 + 58 + AllyRows * AlliesRow + 8;
 
-	AllyWith = ALLYDLG.addGP_ComboBoxDLX( nullptr, X0 + 200, Y0 + 40, 240, CBB_GPFILE, 0, 9, 0, &WhiteFont, &YellowFont, nullptr );
+	AllyWith = ALLYDLG.addGP_ComboBoxDLX( nullptr, X0 + 200, YC, 240, CBB_GPFILE, 0, 9, 0, &WhiteFont, &YellowFont, nullptr );
 	AllyN = 0;
 	int Line = 0;
 	for (int i = 0; i < 7; i++)
@@ -7101,7 +7139,7 @@ static void CreateAllianceDialog()
 			continue;
 		}
 		char t[80];
-		sprintf( t, "Computer %d (%s)", i + 1, Level[CITY[i].Difficulty > 3 ? 3 : CITY[i].Difficulty] );
+		sprintf( t, "Computer %d (%s)", i + 1, AllyLevel( i ) );
 		AllyWith->AddLine( t );
 		if (i == AllyCurWith)
 		{
@@ -7115,17 +7153,18 @@ static void CreateAllianceDialog()
 	}
 	AllyWith->CurLine = Line;
 
-	AllyRes = ALLYDLG.addGP_ComboBoxDLX( nullptr, X0 + 200, Y0 + 66, 240, CBB_GPFILE, 0, 9, 0, &WhiteFont, &YellowFont, nullptr );
+	AllyRes = ALLYDLG.addGP_ComboBoxDLX( nullptr, X0 + 200, YC + 26, 240, CBB_GPFILE, 0, 9, 0, &WhiteFont, &YellowFont, nullptr );
 	for (int i = 0; i < 6; i++)
 	{
 		AllyRes->AddLine( RDS[i].Name );
 	}
 	AllyRes->CurLine = AllyCurRes < 6 ? AllyCurRes : 0;
 
-	int YB = Y0 + AllyLY + 7;
+	int YB = Y0 + AlliesLY() + 7;
 	AllyButton( X0 + 2, YB, "Form alliance", 1 );
 	AllyButton( X0 + 177, YB, "End alliance", 2 );
-	AllyButton( X0 + 352, YB, "Close", 0 );
+	AllyButton( X0 + 352, YB, "Call for help", 3 );
+	AllyButton( X0 + 527, YB, "Close", 0 );
 	AllyAsked = 0;
 }
 
@@ -7146,6 +7185,71 @@ static void AllyNumber( int V, char* Out )
 	*Out = 0;
 }
 
+//One line per nation: who it is, on whose side, how strong
+static void DrawAllies( int X0, int Y0, int With )
+{
+	const byte Me = NatRefTBL[MyNation];
+	char t[200], n[24];
+	ShowString( X0 + 40, Y0 + 32, "Nation", &YellowFont );
+	ShowString( X0 + 230, Y0 + 32, "To you", &YellowFont );
+	ShowString( X0 + 440, Y0 + 32, "Its allies", &YellowFont );
+	ShowString( X0 + 590, Y0 + 32, "Strength", &YellowFont );
+	for (int r = 0; r < AllyRows; r++)
+	{
+		const int i = AllyRow[r];
+		const int y = Y0 + 58 + r * AlliesRow;
+		const bool Friend = AIA_Friends( Me, byte( i ) );
+		if (i == With)
+		{//The one the offer below is about
+			Xbar( X0 + 10, y - 3, AlliesLX - 20, AlliesRow - 1, 255 );
+		}
+		CBar( X0 + 16, y + 1, 14, 14, byte( 0xD0 + i * 4 ) );
+		if (NATIONS[i].AI_Enabled)
+		{
+			sprintf( t, "Computer %d (%s)", i + 1, AllyLevel( i ) );
+		}
+		else
+		{
+			sprintf( t, "Player %d", i + 1 );
+		}
+		ShowString( X0 + 40, y - 2, t, Friend ? &YellowFont : &WhiteFont );
+		int Units;
+		const int Help = Friend ? AIH_Status( byte( i ), Me, &Units ) : 0;
+		if (!Friend)
+		{
+			strcpy( t, "Enemy" );
+		}
+		else if (AIA_Ending( byte( i ) ) || AIA_Ending( Me ))
+		{
+			strcpy( t, "ALLY, ends soon" );
+		}
+		else if (Help == 2)
+		{
+			sprintf( t, "ALLY, %d men for you", Units );
+		}
+		else
+		{
+			strcpy( t, Help ? "ALLY, gathers troops" : "ALLY" );
+		}
+		ShowString( X0 + 230, y - 2, t, Friend ? &YellowFont : &WhiteFont );
+		int x = X0 + 440;
+		for (int k = 0; k < 7; k++)
+		{
+			if (k != i && AIA_Alive( byte( k ) ) && AIA_Friends( byte( i ), byte( k ) ))
+			{
+				CBar( x, y + 1, 14, 14, byte( 0xD0 + k * 4 ) );
+				x += 20;
+			}
+		}
+		if (x == X0 + 440)
+		{
+			ShowString( x, y - 2, "-", &WhiteFont );
+		}
+		AllyNumber( AllyPower[i], n );
+		ShowString( X0 + 590, y - 2, n, Friend ? &YellowFont : &WhiteFont );
+	}
+}
+
 void ProcessAllianceDialog()
 {
 	if (!ALLYMODE)
@@ -7159,31 +7263,42 @@ void ProcessAllianceDialog()
 		AllyOpen = false;
 		return;
 	}
-	if (!AllyOpen)
+	if (ListAllies() || !AllyOpen)
 	{
 		CreateAllianceDialog();
 		AllyOpen = true;
 	}
-	int X0 = ( RealLx - AllyLX ) / 2;
-	int Y0 = ( RealLy - AllyLY ) / 2;
-	DrawHdrTable( X0, Y0, X0 + AllyLX, Y0 + AllyLY );
+	int X0 = ( RealLx - AlliesLX ) / 2;
+	int Y0 = ( RealLy - AlliesLY() ) / 2;
+	DrawHdrTable( X0, Y0, X0 + AlliesLX, Y0 + AlliesLY() );
 	const byte Me = NatRefTBL[MyNation];
+	const int YL = Y0 + 58 + AllyRows * AlliesRow;
+	if (( Lpressed || realLpressed ) && mouseX > X0 + 10 && mouseX < X0 + AlliesLX - 10 && mouseY >= Y0 + 55 && mouseY < YL - 3)
+	{//A click on a line chooses this computer player
+		const int r = ( mouseY - Y0 - 55 ) / AlliesRow;
+		for (int i = 0; i < AllyN && r < AllyRows; i++)
+		{
+			AllyWith->CurLine = AllyNation[i] == AllyRow[r] ? i : AllyWith->CurLine;
+		}
+	}
 	const byte With = AllyN && AllyWith->CurLine >= 0 && AllyWith->CurLine < AllyN ? AllyNation[AllyWith->CurLine] : byte( 7 );
 	const byte Res = byte( AllyRes->CurLine >= 0 && AllyRes->CurLine < 6 ? AllyRes->CurLine : 0 );
 	if (!AllyAsked || AllyCurWith != With || AllyCurRes != Res || abs( tmtmt - AllyAsked ) > 32)
 	{
 		AIA_Ask( Me, With, Res, &AllyOffer );
+		AIA_Strengths( AllyPower );
 		AllyAsked = tmtmt ? tmtmt : 1;
 		AllyCurWith = With;
 		AllyCurRes = Res;
 	}
 
 	ShowString( X0 + 16, Y0 + 5, "Alliances", &YellowFont );
-	ShowString( X0 + 16, Y0 + 42, "With", &YellowFont );
-	ShowString( X0 + 16, Y0 + 68, "Pay with", &YellowFont );
+	DrawAllies( X0, Y0, With );
+	ShowString( X0 + 16, YL + 10, "With", &YellowFont );
+	ShowString( X0 + 16, YL + 36, "Pay with", &YellowFont );
 	if (With < 7)
 	{//The colour tells more than the number
-		CBar( X0 + 455, Y0 + 43, 40, 14, byte( 0xD0 + With * 4 ) );
+		CBar( X0 + 455, YL + 11, 40, 14, byte( 0xD0 + With * 4 ) );
 	}
 	char t[200], n1[24], n2[24], n3[24];
 	const AiaOffer& O = AllyOffer;
@@ -7191,14 +7306,14 @@ void ProcessAllianceDialog()
 	AllyNumber( O.They, n2 );
 	AllyNumber( O.Rest < 0 ? 0 : O.Rest, n3 );
 	sprintf( t, "Strength: your side %s, their side %s", n1, n2 );
-	ShowString( X0 + 16, Y0 + 100, t, &WhiteFont );
+	ShowString( X0 + 16, YL + 64, t, &WhiteFont );
 	sprintf( t, "Strongest enemy left: %s", O.Rest < 0 ? "nobody" : n3 );
-	ShowString( X0 + 16, Y0 + 122, t, &WhiteFont );
+	ShowString( X0 + 16, YL + 84, t, &WhiteFont );
 	AllyNumber( O.Price, n1 );
 	if (O.Answer != AIA_ALLIED && With < 7)
 	{
 		sprintf( t, "Price: %s %s", n1, RDS[Res].Name );
-		ShowString( X0 + 16, Y0 + 144, t, &WhiteFont );
+		ShowString( X0 + 16, YL + 104, t, &WhiteFont );
 	}
 	switch (O.Answer)
 	{
@@ -7233,7 +7348,11 @@ void ProcessAllianceDialog()
 	default:
 		strcpy( t, "Not possible." );
 	}
-	ShowString( X0 + 16, Y0 + 176, t, &YellowFont );
+	ShowString( X0 + 16, YL + 124, t, &YellowFont );
+	const int May = AIH_MayCall( Me );
+	ShowString( X0 + 16, YL + 146, May == AIH_READY ? "Call for help: allied computer players send you soldiers."
+		: ( May == AIH_WAIT ? "Your allies have heard your call." : ( May == AIH_PEACE ? "Call for help: not in peace time."
+		: "Call for help: you have no computer player as an ally." ) ), &WhiteFont );
 
 	GAME_CLICK_RESULT = -1;
 	int K;
@@ -7260,6 +7379,10 @@ void ProcessAllianceDialog()
 	{
 		CmdAlliance( Me, 1, With, Res );
 		AllyAsked = 0;
+	}
+	if (GAME_CLICK_RESULT == 3 && May == AIH_READY)
+	{
+		CmdAlliance( Me, 2, 0, 0 );
 	}
 	if (GAME_CLICK_RESULT == 0)
 	{

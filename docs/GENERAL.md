@@ -165,6 +165,20 @@ Taste `L` oder „Alliances“ im Menü oben in der Bildmitte öffnet das Fenste
   und nicht in den ersten 12 Minuten. Abschaltbar im Einzelspieler mit
   `unite=0` in `ai_general.cfg`.
 
+**Übersicht und Hilferuf (ab 1.42-ai25):** Das Fenster zeigt jede Nation mit Farbe, Verhältnis zu dir,
+ihren Verbündeten und ihrer Stärke. „Call for help“ ruft alle verbündeten Computerspieler:
+
+- **Ziel** ist das Gebäude des Rufers mit den stärksten Feinden in der Nähe, sonst die Mitte seiner Stadt.
+- **Zu Fuß** marschieren die Armeen los, die zu Hause warten. Sie schützen die fremden Gebäude wie eigene
+  und gehen heim, wenn es dort 3 Minuten ruhig war, spätestens nach 20 Minuten.
+- **Über See** gilt der Ruf vor eigenen Landungen und auch in der Pause zwischen den Wellen. Die Fähren
+  warten höchstens kurz aufeinander, die Kriegsschiffe fahren mit. Die Gelandeten bleiben als Besatzung,
+  solange das Bündnis besteht. Endet es, stehen sie als Feinde da.
+- **Umfang:** etwa das Anderthalbfache der Angreifer, 80 bis 400 Mann. Wer gerade niemanden hat, schickt
+  6 Minuten lang nach. Wer selbst bedroht ist, behält seine Truppen.
+- Ein neuer Ruf ist nach einer Minute möglich, in der Friedenszeit gar nicht. Nach dem Laden eines
+  Spielstands muss neu gerufen werden. Im Protokoll steht `help:`.
+
 Verbündete greifen einander nicht an, Computer schicken Rohstoffe, und sie
 gewinnen gemeinsam. Ab 1.42-ai24 plant nach einer Änderung nur neu, wer daran beteiligt ist; Wellen und
 Pausen laufen weiter. Bündnisse bleiben im Spielstand erhalten, eine laufende Kündigung

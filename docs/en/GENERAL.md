@@ -152,6 +152,20 @@ maps only, not in missions).
   computer players who are enemies, they unite, under the same limit and not in the
   first 12 minutes. `unite=0` in `ai_general.cfg` switches this off in single player.
 
+**Overview and call for help (since 1.42-ai25):** The window shows every nation with its colour, its
+relation to you, its allies and its strength. "Call for help" calls all allied computer players:
+
+- **Destination:** the caller's building with the strongest enemies near by, otherwise the middle of the town.
+- **On foot** the armies that wait at home set out. They protect the friend's buildings like their own and
+  go home when it has been quiet for 3 minutes, after 20 minutes at the latest.
+- **By sea** the call comes before landings of their own, and also during the pause between waves. The
+  ferries hardly wait for each other, the warships come along. Those who have landed stay as a garrison as
+  long as the alliance lasts. When it ends, they are enemies in your country.
+- **Size:** about one and a half times the attackers, 80 to 400 men. Whoever has nobody at the moment keeps
+  sending for 6 minutes. Whoever is in danger keeps the troops at home.
+- You can call again after a minute, but not in peace time. After loading a game you have to call again. The
+  log says `help:`.
+
 Allies do not attack each other, computer players send resources, and they win together.
 Since 1.42-ai24 only those involved in a change plan anew; waves and pauses go on. Alliances are stored in saved
 games, a running notice is not. Humans can only ally with each other before the game.

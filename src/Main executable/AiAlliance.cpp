@@ -42,6 +42,7 @@
 #include "AiDirector.h"
 #include "AiGeneral.h"
 #include "AiAlliance.h"
+#include "AiHelp.h"
 
 extern City CITY[8];
 extern int tmtmt;
@@ -114,6 +115,28 @@ static void Say( int NI, const char* Text )
 static void NameOf( int NI, char* Out )
 {
 	sprintf( Out, "%s %d", NATIONS[NI].AI_Enabled ? "computer" : "player", NI + 1 );
+}
+
+void AIA_Name( int NI, char* Out )
+{
+	NameOf( NI, Out );
+}
+
+void AIA_Tell( int NI, const char* Text )
+{
+	if (AIA_Friends( NatRefTBL[MyNation], byte( NI ) ))
+	{//Only the screen differs between the machines, not the game
+		Say( NI, Text );
+		return;
+	}
+	char l[300];
+	sprintf( l, "alliance: %.250s", Text );
+	AIG_Note( byte( NI ), l );
+}
+
+int AIA_Ending( byte NI )
+{
+	return NI < 7 && Ends[NI] >= 0 ? 1 + ( Ends[NI] > tmtmt ? ( Ends[NI] - tmtmt ) / kMinute : 0 ) : 0;
 }
 
 //Soldiers, towers, ships, and what they can be replaced with
@@ -401,6 +424,14 @@ static void Leave( int A )
 
 void DoCmdAlliance( byte NI, byte Kind, byte With, byte Res )
 {
+	if (Kind == 2)
+	{
+		if (NI < 7 && !NATIONS[NI].AI_Enabled && AIA_Possible())
+		{
+			AIH_Call( NI );
+		}
+		return;
+	}
 	if (NI > 6 || With > 6 || Res > 5 || NATIONS[NI].AI_Enabled || !NATIONS[With].AI_Enabled || !AIA_Possible())
 	{
 		return;

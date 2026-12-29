@@ -113,6 +113,9 @@ that ports no longer jam. They cannot pass yours: a blockade of warships works.
 
 Key **`L`**, or "Alliances (L)" in the menu at the top centre of the screen.
 
+At the top every nation is listed with its colour, its relation to you (`ALLY` or `Enemy`), its allies
+and its strength. A click on a line selects that computer player.
+
 1. Choose a computer player. The coloured bar shows which one it is.
 2. Choose the resource you want to pay with.
 3. Click **Form alliance**. You pay at once.
@@ -123,6 +126,9 @@ Key **`L`**, or "Alliances (L)" in the menu at the top centre of the screen.
   the strongest remaining enemy, or if no enemy would be left.
 - **End alliance** ends it after one minute. That partner then accepts no offer from
   you for 15 minutes.
+- **Call for help** calls all allied computer players. Whoever has soldiers to spare sends them to your
+  most threatened building, on foot or by ferry. By sea this takes some minutes, so call early. Possible
+  once a minute, not in peace time.
 - **Computer players also unite against you**, when you have been much stronger for
   3 minutes than two of them who are enemies of each other.
 

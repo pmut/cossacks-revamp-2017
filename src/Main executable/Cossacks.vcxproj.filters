@@ -113,6 +113,9 @@
     <ClCompile Include="AiBalance.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="AiHelp.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="AiOutpost.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -503,6 +506,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="AiBalance.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="AiHelp.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="AiOutpost.h">
