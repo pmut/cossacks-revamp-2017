@@ -67,6 +67,7 @@ Wenn nicht anders angegeben, gelten sie auf Zufallskarten.
 ### Spielverlauf
 
 - **Wellen mit Pausen:** 15 Minuten Ruhe nach einem großen Angriff, einstellbar
+- **Einstellbare Stärke:** ein Regler im Spiel (Taste `Y`), dazu eine Anpassung an dich: schwächer, wenn du weit zurückliegst, stärker, wenn du weit voraus bist
 - **Flucht und Neugründung**, wenn die Stadt nicht zu halten ist, notfalls per Fähre
 - **Bündnisse** mit Computerspielern im laufenden Spiel, gegen Gold oder andere Rohstoffe (Taste `L`), nur bei gewahrtem Gleichgewicht
 - Schwache Computerspieler verbünden sich gegen einen deutlich stärkeren

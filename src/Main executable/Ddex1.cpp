@@ -1121,6 +1121,8 @@ bool CheckFNSend( int idx );
 void ProcessVotingKeys();
 extern bool RESMODE;
 void ToggleAllianceDialog();
+void ToggleStrengthDialog();
+extern bool STRENGTHMODE;
 extern bool ALLYMODE;
 extern bool OptHidden;
 extern word NPlayers;
@@ -1164,6 +1166,7 @@ void GameKeyCheck()
 		case VK_ESCAPE:
 			ClearModes();
 			ALLYMODE = false;
+			STRENGTHMODE = false;
 			BuildMode = false;
 			GetCoord = false;
 			curptr = 0;
@@ -1185,6 +1188,9 @@ void GameKeyCheck()
 			break;
 		case 'L'://Alliances
 			ToggleAllianceDialog();
+			break;
+		case 'Y'://Strength of the computer players
+			ToggleStrengthDialog();
 			break;
 		case ' ':
 			SpecCmd = 111;
@@ -1538,7 +1544,7 @@ void GameKeyCheck()
 			}
 			break;
 		case 13:
-			if (!RESMODE && !ALLYMODE)
+			if (!RESMODE && !ALLYMODE && !STRENGTHMODE)
 			{
 				EnterChatMode = 1;
 				ClearKeyStack();

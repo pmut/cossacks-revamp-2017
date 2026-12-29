@@ -117,6 +117,12 @@ static void NameOf( int NI, char* Out )
 }
 
 //Soldiers, towers, ships, and what they can be replaced with
+static void Strengths( int* S );
+void AIA_Strengths( int* S )
+{
+	Strengths( S );
+}
+
 static void Strengths( int* S )
 {
 	for (int i = 0; i < 8; i++)

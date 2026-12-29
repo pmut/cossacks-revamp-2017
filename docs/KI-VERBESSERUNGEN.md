@@ -7,7 +7,7 @@ Aufbau.
 
 Dieser Fork ändert an *Cossacks: Back to War 1.42* (cossacks-revamp-2017) vor
 allem das Verhalten der Computerspieler. Neu in der Bedienung sind das
-Bündnis-Fenster, die Seite für den LLM-Berater und Tausenderpunkte in der
+Bündnis-Fenster, der Regler für die Stärke, die Seite für den LLM-Berater und Tausenderpunkte in der
 Rohstoffleiste. Grafik und Netzwerk sind unverändert.
 
 > **Stand:** Der Spielcode wird bei jedem Push von GitHub Actions gebaut,

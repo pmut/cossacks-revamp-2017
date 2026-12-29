@@ -328,6 +328,7 @@ void GotoFinePosition( OneObject* OB );
 int GetHeight( int, int );
 void FindUnitPosition( int* x, int *y, NewMonster* NM );
 extern int DiffP[4];
+int AIB_Stages( byte NI, int Stages );
 void UnProduce( OneObject* OB, word Type );
 extern word* BLDList;
 void GetRect( OneObject* ZZ, int* x, int* y, int* Lx, int* Ly );
@@ -391,6 +392,10 @@ void ProduceObjLink( OneObject* OBJ )
 	if ( NT->AI_Enabled&&NT->CITY->Difficulty != 3 )
 	{
 		pst = ( pst*DiffP[NT->CITY->Difficulty] ) >> 8;
+	};
+	if ( NT->AI_Enabled )
+	{//Stronger or weaker computer players (AiBalance.cpp)
+		pst = AIB_Stages( NI, pst );
 	};
 	if ( nxxx != pst )
 	{

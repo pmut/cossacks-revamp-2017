@@ -21,6 +21,7 @@
 //in one game (single player only): a line "old=2,3". "pause=20" sets the
 //minutes between two waves against human players (15), 0 = no pauses.
 //"unite=0": computer players do not make alliances with each other.
+//"strength=" and "adapt=" belong to AiBalance.cpp.
 
 #include "ddini.h"
 #include "ResFile.h"
@@ -47,6 +48,7 @@
 #include "AiDirector.h"
 #include "AiGeneral.h"
 #include "AiEconomy.h"
+#include "AiBalance.h"
 #include "AiOutpost.h"
 #include "AiRefuge.h"
 #include "LlmCore.h"
@@ -573,7 +575,7 @@ static bool HumanAt( int NI, int x, int y )
 static void UpdateTruce( int NI )
 {
 	//The file is local: in a network game everybody takes the same value
-	const int Pause = ( NPlayers > 1 ? kPauseMinutes : PauseWish ) * kMinute;
+	const int Pause = ( NPlayers > 1 ? kPauseMinutes : PauseWish ) * kMinute / 100 * AIB_PausePercent();
 	if (TruceFresh)
 	{
 		TruceFresh = false;
@@ -1313,6 +1315,8 @@ void AIG_City( City* CT )
 		Report( CT, Arm, NA );
 		Compare( CT );
 		char t[400];
+		AIB_Report( CT, t );
+		LogLine( NI, t );
 		AIE_Report( CT, t );
 		LogLine( NI, t );
 		AIE_ReportNavy( CT, t );
@@ -1398,7 +1402,8 @@ int AIG_FerriesWanted( City* CT )
 	//The first one early: it takes a while to get to the beach
 	//Several at once: a landing with one ferry full of men is hopeless
 	//2000 men who wait at home are no help to 500 on the beach
-	const int Most = CT->Difficulty >= 2 ? 14 : 8;
+	int Most = ( CT->Difficulty >= 2 ? 14 : 8 ) * AIB_Level( byte( NI ) ) / 100;
+	Most = Most < 3 ? 3 : ( Most > 14 ? 14 : Most );
 	int Want = HomeUnits[NI] < 40 ? 1 : 3 + HomeUnits[NI] / 130;
 	return Want > Most ? Most : Want;
 }
@@ -1894,9 +1899,8 @@ int AIG_Mix( City* CT, int Class )
 	return Class >= 0 && Class < AIG_NCLASSES ? Mix[CT->NI][Class] : 0;
 }
 
-int AIG_StrengthPercent( City* CT )
+int AIG_ArmyPower( City* CT )
 {
-	int NI = CT->NI;
 	Nation* NT = CT->Nat;
 	int Own = 0;
 	for (int u = 0; u < NT->NMon && u < 2048; u++)
@@ -1906,6 +1910,13 @@ int AIG_StrengthPercent( City* CT )
 			Own += CT->UnitAmount[u] * AIG_UnitPower( AIG_ClassOf( NT->Mon[u]->newMons ), NT->Mon[u]->MoreCharacter->Life );
 		}
 	}
+	return Own;
+}
+
+int AIG_StrengthPercent( City* CT )
+{
+	int NI = CT->NI;
+	const int Own = AIG_ArmyPower( CT );
 	int Enemy = 600; //he surely has something we do not know of
 	for (int e = 0; e < 7; e++)
 	{
@@ -2340,7 +2351,16 @@ static void UpdateMix( City* CT, Nation* NT )
 void AIG_UnitWish( Nation* NT, word NIndex, int* Max, int* CostPercent, int* Probability )
 {
 	City* CT = NT->CITY;
-	if (!CT || !AIG_Active( NT->NNUM ) || CT->Difficulty == 0 || !AID_IsArmyUnit( NT->Mon[NIndex] ))
+	if (!CT || !AIG_Active( NT->NNUM ) || !AID_IsArmyUnit( NT->Mon[NIndex] ))
+	{
+		return;
+	}
+	if (AIB_ArmyFull( CT ))
+	{//Holds back (AiBalance.cpp)
+		*Max = 0;
+		return;
+	}
+	if (CT->Difficulty == 0)
 	{
 		return;
 	}

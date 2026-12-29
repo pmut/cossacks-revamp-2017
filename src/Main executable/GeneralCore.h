@@ -217,6 +217,24 @@ bool AIG_TruceStep( AigTruce* T, int Tick, int Attackers, int Pause );
 //Ticks until the next wave may start, 0 = no pause
 int AIG_TruceLeft( const AigTruce* T, int Tick );
 
+//Strength of the computer players (AiBalance.cpp), all in percent
+#define AIG_LEVEL_MIN 50    //of the slider
+#define AIG_LEVEL_MAX 150
+#define AIG_ARMY_FREE 2000  //an army of this strength (about 150 men) is always allowed
+//Strength of the human side compared to the computer's side
+int AIG_ComparePercent( int Human, int Own );
+//Adjustment that fits this comparison: 40 .. 130, 100 if they are about equal
+int AIG_AdaptGoal( int Percent );
+//One step towards it. Now: 0 = not known yet
+int AIG_AdaptStep( int Now, int Goal );
+//Level in effect: 30 .. 160
+int AIG_Level( int Slider, int Adjustment );
+//Own army in percent of the strongest enemy's from which on nobody is
+//trained any more; for levels below 100
+int AIG_ArmyLimit( int Level );
+//Length of the pauses between the waves
+int AIG_PausePercent( int Level );
+
 int AIG_Dist( int dx, int dy );
 //Enemy strength around a place
 int AIG_PowerNear( const AigInput& In, int x, int y, int r, bool WithTowers );

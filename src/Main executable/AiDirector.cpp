@@ -49,6 +49,7 @@
 #include "AiDirector.h"
 #include "AiGeneral.h"
 #include "AiAlliance.h"
+#include "AiBalance.h"
 #include "AiOutpost.h"
 #include "LlmSettings.h"
 
@@ -90,6 +91,7 @@ void AID_Reset( byte NI )
 		AID_ResetThreat( NI );
 		AIG_Reset( NI );
 		AIA_Reset( NI );
+		AIB_Reset();
 	}
 }
 
@@ -104,6 +106,11 @@ void AID_ResetAll()
 //Executes game command 97. Called only from ExecuteBuffer().
 void DoCmdAiDirective( byte NI, byte Param, int Value )
 {
+	if (Param == AID_STRENGTH)
+	{//For all computer players together
+		AIB_Command( Value );
+		return;
+	}
 	if (NI > 6 || Param >= AID_COUNT)
 	{
 		return;
@@ -968,6 +975,7 @@ void AiBridge_Process()
 	{//Replays already contain the recorded directive commands
 		return;
 	}
+	AIB_Bridge();
 
 	DWORD Now = GetTickCount();
 	if (Now - BridgeLastTime < kBridgePeriod)

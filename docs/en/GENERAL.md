@@ -106,6 +106,31 @@ longer or shorter. Against other computer players the armies go on fighting on l
 during the pause. In single player the length can be changed: a file `ai_general.cfg`
 in the game folder with the line `pause=20` (minutes, 0 = off).
 
+## Strength and adjustment (since 1.42-ai23)
+
+The key `Y`, or "Computer strength (Y)" in the menu at the top centre.
+
+- **Slider:** 50 to 150 %, for all computer players.
+- **Adjustment to the human players** (on by default): About every 9 seconds the own side is
+  compared with the strongest enemy side that includes a human: soldiers, ships, towers,
+  peasants, buildings and a little gold. If the human has less than 80 %, the computer
+  holds back, down to 40 % of the slider. If the human has more than 120 %, the strength
+  rises to at most 130 %. It changes slowly, by about 7 points per minute at most.
+- Computer players without human enemies are not adjusted.
+
+| What changes | weaker | stronger |
+|---|---|---|
+| Training time of all units | longer | shorter |
+| Peasants, at most | fewer (at least 60) | more (up to 400) |
+| Ferries, at most | fewer (at least 3) | more (up to 14) |
+| Pause between the waves | up to twice as long | down to 65 % |
+| Army | limited compared to the strongest enemy, at 50 % to about 70 % | no limit |
+
+About 150 men are always allowed, and the limit does not apply while its town is attacked.
+Planning and tactics stay the same. Together this gives a value between 30 and 160 %. Above
+100 % the computer trains faster than a human would at the same level. This is the only real
+advantage it gets.
+
 ## Alliances (since 1.42-ai20)
 
 The key `L` or "Alliances (L)" in the menu at the top centre opens the window (random

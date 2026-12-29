@@ -28,12 +28,15 @@ There were two reasons:
 
 The computer should be an opponent that plans like a human: build up, gather,
 attack with a purpose, retreat, start again. The fork gives it **no extra
-resources or units** for this. It only makes better use of what it has.
+resources or units** for this. It only makes better use of what it has. The one exception:
+above 100 % strength it trains faster ([Settings](#6-settings)).
 
 ## 2. The essentials for solo players
 
 - **It gets much harder.** If you are used to "very hard", start one level lower.
   "Easy" stays closest to the original.
+- **The strength adjusts.** If you are far behind, the computer holds back. If you are far
+  ahead, it does more. The key **`Y`** opens the slider.
 - **The game has a rhythm.** A large wave of attacks is followed by 15 minutes of
   rest in which you can build, research or strike back.
 - **Islands no longer protect you.** The enemy lands, and brings peasants who
@@ -133,11 +136,22 @@ offer you an alliance itself, at half price for 5 minutes.
 - **Keep cavalry ready** to reach landings and guns quickly.
 - **Use the pause.** First clear bases outside your town, then repair and upgrade,
   then attack.
-- **Too hard?** A lower level, a longer pause (`pause=25`) or an alliance.
-- **Too easy?** A shorter pause, or put the computer players into one team before the
+- **Too hard?** Move the slider (key `Y`) to the left, choose a lower level, a longer pause (`pause=25`) or an alliance.
+- **Too easy?** Move the slider to the right, switch the adjustment off, use a shorter pause, or put the computer players into one team before the
   game.
 
 ## 6. Settings
+
+**Strength of the computer players:** the key **`Y`**, or "Computer strength (Y)" in the menu
+at the top centre, at any time during the game.
+
+- **Slider:** 50 to 150 %; `Normal` sets 100 %.
+- **Adjust on/off:** adjustment to the human players, on at first. Whoever is far behind gets
+  weaker opponents: smaller armies, slower training, longer pauses. Whoever is far ahead gets
+  stronger ones. This happens slowly, over several minutes.
+- The bottom line shows the current strength of each computer player.
+
+The setting is kept for the next games. In a network game the host decides.
 
 Create a text file called `ai_general.cfg` in the game folder, with one setting per
 line. It only works in single player, from the next time you start or load a game.
@@ -146,6 +160,8 @@ line. It only works in single player, from the next time you start or load a gam
 |---|---|---|
 | `pause=20` | Minutes between two waves, 0 to 120; `0` switches pauses off | 15 |
 | `unite=0` | Computer players do not form alliances with each other | allowed |
+| `strength=100` | Slider for the strength, 50 to 150; also written by the window | 100 |
+| `adapt=0` | No adjustment to the human players; also written by the window | on |
 | `old=2` | Nation 2 uses the old army logic, for comparison | none |
 
 All minutes are counted in game ticks. At a different game speed they take longer or

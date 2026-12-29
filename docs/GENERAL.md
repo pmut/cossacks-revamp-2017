@@ -118,6 +118,31 @@ dauert es entsprechend länger oder kürzer. Gegen andere Computerspieler
 kämpfen die Armeen auf dem Landweg auch in der Pause weiter. Die Länge lässt sich im Einzelspieler ändern: Datei
 `ai_general.cfg` im Spielordner mit der Zeile `pause=20` (Minuten, 0 = aus).
 
+## Stärke und Anpassung (ab 1.42-ai23)
+
+Taste `Y` oder „Computer strength“ im Menü oben in der Bildmitte.
+
+- **Regler:** 50 bis 150 %, gilt für alle Computerspieler.
+- **Anpassung an die Menschen** (eingeschaltet): Etwa alle 9 Sekunden wird die eigene Seite mit
+  der stärksten feindlichen Seite verglichen, zu der ein Mensch gehört: Soldaten, Schiffe,
+  Türme, Bauern, Gebäude und etwas Gold. Hat der Mensch weniger als 80 %, hält sich der
+  Computer zurück, bis auf 40 % des Reglers. Hat er mehr als 120 %, steigt die Stärke auf
+  höchstens 130 %. Sie ändert sich langsam, höchstens um etwa 7 Punkte je Minute.
+- Computerspieler ohne menschliche Gegner werden nicht angepasst.
+
+| Was sich ändert | schwächer | stärker |
+|---|---|---|
+| Ausbildungszeit aller Einheiten | länger | kürzer |
+| Bauern, höchstens | weniger (mindestens 60) | mehr (bis 400) |
+| Fähren, höchstens | weniger (mindestens 3) | mehr (bis 14) |
+| Pause zwischen den Wellen | bis doppelt so lang | bis auf 65 % verkürzt |
+| Armee | begrenzt im Verhältnis zum stärksten Gegner, bei 50 % auf rund 70 % | unbegrenzt |
+
+Rund 150 Mann sind immer erlaubt, und wird seine Stadt angegriffen, gilt die Armeegrenze nicht.
+Planung und Taktik bleiben gleich. Zusammen ergibt sich ein Wert zwischen 30 und 160 %.
+Über 100 % bildet der Computer schneller aus als ein Mensch auf gleicher Stufe. Das ist der einzige
+echte Vorteil, den er bekommt.
+
 ## Bündnisse (ab 1.42-ai20)
 
 Taste `L` oder „Alliances“ im Menü oben in der Bildmitte öffnet das Fenster

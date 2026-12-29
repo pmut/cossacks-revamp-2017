@@ -47,6 +47,8 @@ void AIG_UnitWish( Nation* NT, word NIndex, int* Max, int* CostPercent, int* Pro
 
 //How much a class is wanted, see AIG_MixPercent
 int AIG_Mix( City* CT, int Class );
+//Fighting strength of all own soldiers
+int AIG_ArmyPower( City* CT );
 //Own fighting strength in percent of the strongest enemy's
 int AIG_StrengthPercent( City* CT );
 int AIG_CellsBetween( int x1, int y1, int x2, int y2, void* );

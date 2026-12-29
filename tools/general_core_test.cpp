@@ -676,6 +676,29 @@ int main( int argc, char** )
 		Check( "waves: can be switched off", T.State == AIG_CALM && !AIG_TruceLeft( &T, t ) );
 	}
 
+	//--- strength of the computer players
+	{
+		Check( "strength: equal sides are not adjusted", AIG_AdaptGoal( AIG_ComparePercent( 5000, 5000 ) ) == 100 );
+		Check( "strength: the first minutes say little", AIG_AdaptGoal( AIG_ComparePercent( 100, 160 ) ) == 100 );
+		const int Weak = AIG_AdaptGoal( AIG_ComparePercent( 5000, 10000 ) );
+		Check( "strength: holds back against a weaker player", Weak >= 65 && Weak <= 80 );
+		Check( "strength: but never gives up", AIG_AdaptGoal( AIG_ComparePercent( 0, 1000000 ) ) == 40 );
+		Check( "strength: more against a stronger player", AIG_AdaptGoal( AIG_ComparePercent( 20000, 10000 ) ) > 115 );
+		Check( "strength: within limits", AIG_AdaptGoal( AIG_ComparePercent( 20000000, 0 ) ) == 130 );
+		bool Rising = true;
+		for (int p = 1; p <= 1000; p++) Rising = Rising && AIG_AdaptGoal( p ) >= AIG_AdaptGoal( p - 1 );
+		for (int l = 31; l <= 160; l++) Rising = Rising && AIG_ArmyLimit( l ) >= AIG_ArmyLimit( l - 1 ) && AIG_PausePercent( l ) <= AIG_PausePercent( l - 1 );
+		Check( "strength: no jumps back", Rising );
+		int F = AIG_AdaptStep( 0, 70 );
+		Check( "strength: known at once after loading", F == 70 );
+		for (int i = 0; i < 10; i++) F = AIG_AdaptStep( F, 100 );
+		Check( "strength: then slowly", F == 80 && AIG_AdaptStep( 100, 100 ) == 100 );
+		Check( "strength: slider and adjustment together", AIG_Level( 100, 100 ) == 100 && AIG_Level( 150, 60 ) == 90
+			&& AIG_Level( AIG_LEVEL_MIN, 40 ) == 30 && AIG_Level( AIG_LEVEL_MAX, 130 ) == 160 );
+		Check( "strength: at half strength a smaller army than the enemy", AIG_ArmyLimit( 50 ) < 100 && AIG_ArmyLimit( 90 ) > 200 && AIG_ArmyLimit( 100 ) == 1000 );
+		Check( "strength: normal pauses at 100", AIG_PausePercent( 100 ) == 100 && AIG_PausePercent( 50 ) == 200 && AIG_PausePercent( 160 ) == 65 );
+	}
+
 	//--- unit ratings
 	Check( "a mortar cannot defend itself: less than a cannon", AIG_UnitPower( AIG_ART, 100 ) < AIG_UnitPower( AIG_ART, 25000 ) );
 	Check( "a cannon counts, a pikeman counts less", AIG_UnitPower( AIG_ART, 25000 ) > 4 * AIG_UnitPower( AIG_MELEE, 95 ) );

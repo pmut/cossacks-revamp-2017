@@ -30,6 +30,8 @@ void AIA_Reset( byte NI );
 void AIA_Ask( byte NI, byte With, byte Res, AiaOffer* Out );
 bool AIA_Friends( byte A, byte B );
 bool AIA_Alive( byte NI );
+//Strength of all 8 nations: soldiers, ships, towers, peasants, buildings, gold
+void AIA_Strengths( int* S );
 //Can there be alliances in this game?
 bool AIA_Possible();
 

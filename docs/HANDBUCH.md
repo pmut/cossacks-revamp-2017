@@ -29,12 +29,15 @@ Das hatte zwei Gründe:
 Der Computer soll ein Gegner sein, der wie ein Mensch plant: aufbauen,
 sammeln, gezielt angreifen, sich zurückziehen, neu anfangen. Der Fork
 schenkt ihm dafür **keine zusätzlichen Rohstoffe oder Einheiten**. Er nutzt nur
-besser, was er hat.
+besser, was er hat. Einzige Ausnahme: Über 100 % Stärke bildet er schneller aus
+([Einstellungen](#6-einstellungen)).
 
 ## 2. Das Wichtigste für Solospieler
 
 - **Es wird deutlich schwerer.** Wer „sehr schwer“ gewohnt war, fängt am besten
   eine Stufe tiefer an. „Leicht“ bleibt am nächsten am Original.
+- **Die Stärke passt sich an.** Liegst du weit zurück, hält sich der Computer zurück.
+  Bist du weit voraus, legt er zu. Taste **`Y`** öffnet den Regler dafür.
 - **Das Spiel hat einen Rhythmus.** Auf eine große Angriffswelle folgen 15
   Minuten Pause zum Aufbauen, Forschen oder Gegenangriff.
 - **Inseln schützen nicht mehr.** Der Gegner landet, und zwar mit Bauern, die
@@ -138,11 +141,22 @@ ein Computerspieler auch selbst ein Bündnis anbieten, 5 Minuten lang zum halben
 - **Reiter bereithalten,** um Landungen und Geschütze schnell zu erreichen.
 - **Die Pause nutzen.** Erst Stützpunkte vor der Stadt räumen, dann reparieren und
   aufrüsten, dann selbst angreifen.
-- **Zu schwer?** Niedrigere Stufe, längere Pause (`pause=25`) oder ein Bündnis.
-- **Zu leicht?** Kürzere Pause, oder die Computerspieler vor dem Spiel in ein Team
+- **Zu schwer?** Den Regler (Taste `Y`) nach links, niedrigere Stufe, längere Pause (`pause=25`) oder ein Bündnis.
+- **Zu leicht?** Den Regler nach rechts, die Anpassung ausschalten, kürzere Pause, oder die Computerspieler vor dem Spiel in ein Team
   setzen.
 
 ## 6. Einstellungen
+
+**Stärke der Computerspieler:** Taste **`Y`** oder „Computer strength (Y)“ im Menü oben in
+der Bildmitte, jederzeit im Spiel.
+
+- **Regler:** 50 bis 150 %, `Normal` stellt 100 % ein.
+- **Adjust on/off:** Anpassung an die Menschen, anfangs eingeschaltet. Wer weit zurückliegt,
+  bekommt schwächere Gegner: kleinere Armeen, langsamere Ausbildung, längere Pausen. Wer weit
+  voraus ist, bekommt stärkere. Das geschieht langsam, über mehrere Minuten.
+- Unten steht, welche Stärke jeder Computerspieler gerade hat.
+
+Die Einstellung bleibt für die nächsten Partien erhalten. Im Netzwerk bestimmt sie der Host.
 
 Lege im Spielordner die Textdatei `ai_general.cfg` an, eine Einstellung je Zeile.
 Sie wirkt nur im Einzelspieler, ab dem nächsten Start oder Laden einer Partie.
@@ -151,6 +165,8 @@ Sie wirkt nur im Einzelspieler, ab dem nächsten Start oder Laden einer Partie.
 |---|---|---|
 | `pause=20` | Minuten zwischen zwei Wellen, 0 bis 120; `0` schaltet Pausen ab | 15 |
 | `unite=0` | Computer verbünden sich nicht untereinander | erlaubt |
+| `strength=100` | Regler für die Stärke, 50 bis 150; schreibt auch das Fenster | 100 |
+| `adapt=0` | keine Anpassung an die Menschen; schreibt auch das Fenster | an |
 | `old=2` | Nation 2 benutzt die alte Armeelogik, zum Vergleichen | keine |
 
 Alle Minuten werden in Spieltakten gezählt. Bei anderer Spielgeschwindigkeit

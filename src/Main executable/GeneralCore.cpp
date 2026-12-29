@@ -93,6 +93,51 @@ int AIG_TruceLeft( const AigTruce* T, int Tick )
 	return Left > 0 ? Left : 0;
 }
 
+int AIG_ComparePercent( int Human, int Own )
+{
+	//Everybody has something: the first minutes say little
+	const int H = ( Human < 0 ? 0 : Human ) / 4 + 100;
+	const int O = ( Own < 0 ? 0 : Own ) / 4 + 100;
+	const int P = int( (long long) H * 100 / O );
+	return P > 1000 ? 1000 : P;
+}
+
+int AIG_AdaptGoal( int Percent )
+{
+	int G = 100;
+	if (Percent < 80)
+	{
+		G = 100 - ( 80 - Percent );
+	}
+	else if (Percent > 120)
+	{
+		G = 100 + ( Percent - 120 ) / 3;
+	}
+	return G < 40 ? 40 : ( G > 130 ? 130 : G );
+}
+
+int AIG_AdaptStep( int Now, int Goal )
+{
+	return Now <= 0 ? Goal : ( Now < Goal ? Now + 1 : ( Now > Goal ? Now - 1 : Now ) );
+}
+
+int AIG_Level( int Slider, int Adjustment )
+{
+	const int L = Slider * Adjustment / 100;
+	return L < 30 ? 30 : ( L > 160 ? 160 : L );
+}
+
+int AIG_ArmyLimit( int Level )
+{
+	return Level >= 100 ? 1000 : 100 * Level / ( 120 - Level );
+}
+
+int AIG_PausePercent( int Level )
+{
+	const int P = 10000 / ( Level < 1 ? 1 : Level );
+	return P < 65 ? 65 : ( P > 200 ? 200 : P );
+}
+
 int AIG_UnitPower( int Class, int Life )
 {
 	//Own scale: the FORCE values of the unit files rate a cannon like a

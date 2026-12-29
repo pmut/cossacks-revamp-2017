@@ -33,6 +33,7 @@
 #include "AiEconomy.h"
 #include "AiRefuge.h"
 #include "AiAlliance.h"
+#include "AiBalance.h"
 #include <crtdbg.h>
 
 extern const int kImportantMessageDisplayTime;
@@ -2542,6 +2543,7 @@ void City::ProcessCreation()
 
 	//Alliances: before anything else, they change who is an enemy
 	AIA_Step( NI );
+	AIB_Step( NI );
 
 	//AI logic past this point
 	if ( CenterFound )

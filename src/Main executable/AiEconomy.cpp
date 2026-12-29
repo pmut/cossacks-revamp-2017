@@ -45,6 +45,7 @@
 #include "EinfoClass.h"
 #include "AiDirector.h"
 #include "AiGeneral.h"
+#include "AiBalance.h"
 #include "AiEconomy.h"
 #include "AiOutpost.h"
 #include "AiRefuge.h"
@@ -1927,14 +1928,20 @@ void AIE_Expand( City* CT )
 	{//An army that starves is worth nothing
 		Budget = 0;
 	}
+	const bool Full = AIB_ArmyFull( CT );
+	if (Full)
+	{//Holds back (AiBalance.cpp)
+		Budget = 0;
+	}
 	static const int MaxHands[4] = { 100, 180, 240, 300 };
-	const int Limit = MaxHands[CT->Difficulty > 3 ? 3 : CT->Difficulty];
+	int Limit = MaxHands[CT->Difficulty > 3 ? 3 : CT->Difficulty] * AIB_Level( byte( NI ) ) / 100;
+	Limit = Limit < 60 ? 60 : ( Limit > 400 ? 400 : Limit );
 	const bool Room = NT->NFarms > NT->NGidot + 1;
 	//Barracks at the forward base come first: they get the last places in the
 	//houses, and money also while the others have to save
 	const bool Front = AIO_Trains( byte( NI ) );
 	const bool HomeRoom = !Front || NT->NFarms > NT->NGidot + 40;
-	const int FrontBudget = XRESRC( NI, FoodID ) < 1500 || !( ( tmtmt >> 3 ) & 15 ) ? 0 : ( Budget > 25 ? Budget : 25 );
+	const int FrontBudget = Full || XRESRC( NI, FoodID ) < 1500 || !( ( tmtmt >> 3 ) & 15 ) ? 0 : ( Budget > 25 ? Budget : 25 );
 
 	static short Chosen[2048];      //soldier per kind of building; -2 = not decided
 	static word Busy[2048];

@@ -6,7 +6,7 @@ For players there is the [manual](MANUAL.md). This page is about causes and stru
 
 Compared with *Cossacks: Back to War 1.42* (cossacks-revamp-2017) this fork mainly
 changes the behaviour of the computer players. New in the interface are the alliance
-window, the page for the LLM adviser and digit grouping in the resource bar. Graphics
+window, the slider for the strength, the page for the LLM adviser and digit grouping in the resource bar. Graphics
 and networking are unchanged.
 
 > **Status:** GitHub Actions builds the game on every push. It has been tried out in some
@@ -66,6 +66,7 @@ This explains the well-known weaknesses:
 | `AiOutpost.cpp` | Forward bases. |
 | `AiRefuge.cpp` | Flight and a new town. |
 | `AiAlliance.cpp` | Alliances. |
+| `AiBalance.cpp` | Strength of the computer players: slider and adjustment. |
 
 The rules are described in [GENERAL.md](GENERAL.md). All of this belongs to the
 synchronized simulation: it uses only game state, the game's random numbers and

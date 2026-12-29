@@ -41,6 +41,7 @@
 
 #include "PlayerInfo.h"
 #include "AiAlliance.h"
+#include "AiBalance.h"
 extern PlayerInfo PINFO[8];
 
 extern const int kMinorMessageDisplayTime;
@@ -2798,6 +2799,7 @@ void HandleSMSChat( char* Mess );
 void HandlwSMSMouse();
 void ProcessRESSEND();
 void ProcessAllianceDialog();
+void ProcessStrengthDialog();
 void ProcessMapInterface();
 extern bool DRAWLOCK;
 void ClearModes();
@@ -2842,6 +2844,7 @@ void GlobalHandleMouse(bool process_scrolling)
 	//Handle resource transfer dialog if necessary
 	ProcessRESSEND();
 	ProcessAllianceDialog();
+	ProcessStrengthDialog();
 
 	if (NPlayers > 1)
 	{
@@ -4534,6 +4537,7 @@ void RetryCQuest();
 void CmdOfferVoting();
 extern bool RESMODE;
 void ToggleAllianceDialog();
+void ToggleStrengthDialog();
 extern int HISPEED;
 
 bool IngameYesNoDialog( char* dialog_text );
@@ -4638,6 +4642,11 @@ bool MiniChoose( SimpleDialog* SD )
 
 	case 74://alliances
 		ToggleAllianceDialog();
+		UnPress();
+		break;
+
+	case 75://strength of the computer players
+		ToggleStrengthDialog();
 		UnPress();
 		break;
 
@@ -4782,6 +4791,9 @@ void CreateMiniMenu()
 	{
 		MMITM[NInf] = "Alliances (L)";
 		MMID[NInf] = 74;
+		NInf++;
+		MMITM[NInf] = "Computer strength (Y)";
+		MMID[NInf] = 75;
 		NInf++;
 	}
 
@@ -7029,6 +7041,7 @@ void ProcessRESSEND()
 #define AllyLX 520
 #define AllyLY 215
 bool ALLYMODE = false;
+bool STRENGTHMODE = false;
 static bool AllyOpen = false;
 static DialogsSystem ALLYDLG( 0, 0 );
 static ComboBox* AllyWith = nullptr;
@@ -7053,6 +7066,7 @@ void ToggleAllianceDialog()
 	else if (!RESMODE && !PlayGameMode && !EditMapMode && AIA_Possible() && NATIONS[MyNation].VictState == 0)
 	{
 		ALLYMODE = true;
+		STRENGTHMODE = false;
 	}
 	KeyPressed = 0;
 }
@@ -7251,6 +7265,149 @@ void ProcessAllianceDialog()
 	{
 		ALLYMODE = false;
 		AllyOpen = false;
+	}
+	Lpressed = 0;
+	UnPress();
+}
+
+//----------------------- Strength of the computer -----------------------//
+//The rules are in AiBalance.cpp; this dialog only sets the wish
+static bool StrengthOpen = false;
+static bool StrengthDrag = false;
+static DialogsSystem STRDLG( 0, 0 );
+
+void ToggleStrengthDialog()
+{
+	if (STRENGTHMODE)
+	{
+		STRENGTHMODE = false;
+	}
+	else if (!RESMODE && !PlayGameMode && !EditMapMode && AIA_Possible() && NATIONS[MyNation].VictState == 0)
+	{
+		STRENGTHMODE = true;
+		ALLYMODE = false;
+	}
+	KeyPressed = 0;
+}
+
+static void StrengthButton( int x, int y, char* Text, int Result )
+{
+	STRDLG.addGPPicture( nullptr, x, y, CBB_GPFILE, 8 );
+	STRDLG.addGPPicture( nullptr, x, y, CBB_GPFILE, 11 );
+	GP_TextButton* B = STRDLG.addGP_TextButton( nullptr, x + 9, y + 20, Text, CBB_GPFILE, 9, &WhiteFont, &YellowFont );
+	B->OnUserClick = &ON_GAME_MCLICK;
+	B->UserParam = Result;
+}
+
+void ProcessStrengthDialog()
+{
+	if (STRENGTHMODE && NATIONS[MyNation].VictState != 0)
+	{
+		STRENGTHMODE = false;
+	}
+	if (!STRENGTHMODE)
+	{
+		if (StrengthOpen)
+		{//Closed by whatever key or button
+			AIB_SaveWish();
+			StrengthOpen = false;
+			StrengthDrag = false;
+		}
+		return;
+	}
+	const int X0 = ( RealLx - AllyLX ) / 2;
+	const int Y0 = ( RealLy - AllyLY ) / 2;
+	if (!StrengthOpen)
+	{
+		STRDLG.CloseDialogs();
+		ClearKeyStack();
+		KeyPressed = 0;
+		LastKey = 0;
+		StrengthButton( X0 + 2, Y0 + AllyLY + 7, "Adjust on/off", 1 );
+		StrengthButton( X0 + 177, Y0 + AllyLY + 7, "Normal", 2 );
+		StrengthButton( X0 + 352, Y0 + AllyLY + 7, "Close", 0 );
+		StrengthOpen = true;
+		StrengthDrag = false;
+	}
+	DrawHdrTable( X0, Y0, X0 + AllyLX, Y0 + AllyLY );
+	const bool May = AIB_MaySet();
+	int L = AIB_WishLevel();
+	bool A = AIB_WishAdapt();
+
+	//The slider: steps of 5 percent
+	const int SX = X0 + 90;
+	const int SY = Y0 + 44;
+	const int SLX = 260;
+	const int Range = AIG_LEVEL_MAX - AIG_LEVEL_MIN;
+	if (!realLpressed || !May)
+	{
+		StrengthDrag = false;
+	}
+	else if (mouseX >= SX - 8 && mouseX <= SX + SLX + 8 && mouseY >= SY - 8 && mouseY <= SY + 16)
+	{
+		StrengthDrag = true;
+	}
+	if (StrengthDrag)
+	{
+		int P = mouseX - SX;
+		P = P < 0 ? 0 : ( P > SLX ? SLX : P );
+		L = AIG_LEVEL_MIN + ( P * Range / SLX + 2 ) / 5 * 5;
+		AIB_SetWish( L, A );
+	}
+	ShowString( X0 + 16, Y0 + 5, "Strength of the computer players", &YellowFont );
+	ShowString( X0 + 16, Y0 + 39, "Weaker", &WhiteFont );
+	ShowString( X0 + 364, Y0 + 39, "Stronger", &WhiteFont );
+	Xbar( SX, SY, SLX + 1, 8, 255 );
+	CBar( SX + SLX / 2, SY - 4, 1, 16, 255 ); //100 percent
+	CBar( SX + ( L - AIG_LEVEL_MIN ) * SLX / Range - 5, SY - 6, 11, 20, 255 );
+	char t[200];
+	sprintf( t, "%d%%", L );
+	ShowString( X0 + 455, Y0 + 39, t, &YellowFont );
+	sprintf( t, "Adjust to the human players: %s", A ? "on" : "off" );
+	ShowString( X0 + 16, Y0 + 72, t, &YellowFont );
+	ShowString( X0 + 16, Y0 + 94, A ? "Weaker against players who are far behind, stronger" : "Every computer player uses the value of the slider,", &WhiteFont );
+	ShowString( X0 + 16, Y0 + 112, A ? "against players who are far ahead" : "however well the human players are doing", &WhiteFont );
+	ShowString( X0 + 16, Y0 + 140, May ? "In effect now:" : "In effect now (only the host can change it):", &WhiteFont );
+	int N = 0;
+	for (int i = 0; i < 7; i++)
+	{
+		if (NATIONS[i].AI_Enabled && AIA_Alive( byte( i ) ))
+		{//The colour of the nation and its level
+			const int x = X0 + 16 + N * 70;
+			CBar( x, Y0 + 170, 14, 14, byte( 0xD0 + i * 4 ) );
+			sprintf( t, "%d%%", AIB_Level( byte( i ) ) );
+			ShowString( x + 18, Y0 + 167, t, &YellowFont );
+			N++;
+		}
+	}
+
+	GAME_CLICK_RESULT = -1;
+	int K;
+	do
+	{
+		KeyPressed = 0;
+		K = ReadKey();
+		if (K == VK_ESCAPE || K == 'Y')
+		{
+			GAME_CLICK_RESULT = 0;
+			K = -1;
+		}
+	} while (K != -1);
+	KeyPressed = 0;
+	LastKey = 0;
+	STRDLG.ProcessDialogs();
+
+	if (GAME_CLICK_RESULT == 1)
+	{
+		AIB_SetWish( L, !A );
+	}
+	if (GAME_CLICK_RESULT == 2)
+	{
+		AIB_SetWish( 100, A );
+	}
+	if (GAME_CLICK_RESULT == 0)
+	{//Saved in the next frame
+		STRENGTHMODE = false;
 	}
 	Lpressed = 0;
 	UnPress();
