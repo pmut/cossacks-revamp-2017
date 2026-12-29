@@ -296,7 +296,7 @@ void AIA_Ask( byte NI, byte With, byte Res, AiaOffer* Out )
 
 //The masks of the nations have changed: objects, running attacks, and all
 //that the computer players know about their enemies
-static void Apply()
+static void Apply( int Side )
 {
 	for (int MID = 0; MID < MAXOBJECT; MID++)
 	{
@@ -332,12 +332,12 @@ static void Apply()
 			GNFO.AddTow( OB );
 		}
 	}
-	//The generals judge the situation anew
+	//The generals concerned judge the situation anew, the others go on
 	for (int i = 0; i < 7; i++)
 	{
-		if (NATIONS[i].AI_Enabled)
+		if (NATIONS[i].AI_Enabled && ( ( Side >> i ) & 1 ))
 		{
-			AIG_Reset( byte( i ) );
+			AIG_NewSides( byte( i ) );
 		}
 	}
 }
@@ -362,18 +362,20 @@ static void Unite( int A, int B )
 			Pressed[i] = -1;
 		}
 	}
-	Apply();
+	Apply( Side );
 }
 
 static void Leave( int A )
 {
 	Ends[A] = -1;
 	bool Any = false;
+	int Side = 1 << A;
 	for (int i = 0; i < 7; i++)
 	{
 		if (i != A && AIA_Friends( byte( A ), byte( i ) ))
 		{
 			Any = true;
+			Side |= 1 << i;
 			Left[A][i] = tmtmt;
 		}
 	}
@@ -390,7 +392,7 @@ static void Leave( int A )
 	}
 	NATIONS[A].NMask = byte( 1 << A );
 	Changed[A] = tmtmt;
-	Apply();
+	Apply( Side );
 	char n[40], t[160];
 	NameOf( A, n );
 	sprintf( t, "%s has left the alliance", n );

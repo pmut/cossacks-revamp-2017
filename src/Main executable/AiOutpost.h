@@ -34,6 +34,8 @@ int AIO_Towers( byte NI );
 void AIO_Find( City* CT );
 //Every think of the general. Own: strength of the own soldiers at the base.
 void AIO_Step( City* CT, int Own );
+//After a change of alliances; true: the planned landing place was dropped
+bool AIO_NewSides( City* CT );
 
 //Peasants who build the base. They have no brigade, so nobody else gives
 //them orders.

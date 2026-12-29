@@ -64,5 +64,7 @@ int AIE_RestartSite( OneObject* Site );
 void AIE_Report( City* CT, char* Text );
 void AIE_ReportNavy( City* CT, char* Text );
 void AIE_ReportGuns( City* CT, char* Text );
+//This depot shall cast now and not do research
+bool AIE_GunsFirst( City* CT, OneObject* Depot );
 
 #endif

@@ -106,6 +106,10 @@ Menschen in Wellen an. Die Pause gilt für alle gemeinsam.
   wenn eine Minute lang niemand mehr angreift und insgesamt mindestens 150 Mann
   beteiligt waren, spätestens nach 6 Minuten. Ab 1.42-ai22 zählen Truppen auf See und am
   Stützpunkt vor einem Menschen mit: Die Fähren bringen in derselben Welle Nachschub.
+  Ab 1.42-ai24 beginnen die 6 Minuten erst, wenn jemand an Land ist.
+- **Überfahrt (ab 1.42-ai24):** Ein Landeplatz wird nicht mehr aufgegeben, solange Truppen dafür an Bord
+  sind (höchstens etwa 9 Minuten, Pausen nicht mitgezählt). Vorher verfiel er oft kurz vor der Ankunft.
+  Beherrscht der Feind die See, gehen seltener Truppen an Bord.
 - **Pause:** 15 Minuten. Die Armeen ziehen sich zurück, Landungen und Überfälle
   ruhen, die Flotte fährt heim. Die Computerspieler bauen, forschen und sammeln
   Truppen. Wer ihnen zu nahe kommt, wird weiterhin bekämpft.
@@ -162,8 +166,8 @@ Taste `L` oder „Alliances“ im Menü oben in der Bildmitte öffnet das Fenste
   `unite=0` in `ai_general.cfg`.
 
 Verbündete greifen einander nicht an, Computer schicken Rohstoffe, und sie
-gewinnen gemeinsam. Nach jeder Änderung ruhen die Angriffe auf Menschen 5
-Minuten. Bündnisse bleiben im Spielstand erhalten, eine laufende Kündigung
+gewinnen gemeinsam. Ab 1.42-ai24 plant nach einer Änderung nur neu, wer daran beteiligt ist; Wellen und
+Pausen laufen weiter. Bündnisse bleiben im Spielstand erhalten, eine laufende Kündigung
 nicht. Menschen untereinander können sich nur vor dem Spiel zusammentun.
 
 ## Artillerie und Belagerung (ab 1.42-ai17)
@@ -172,7 +176,8 @@ nicht. Menschen untereinander können sich nur vor dem Spiel zusammentun.
   ein zweites, dazu eines am Stützpunkt.
 - **Geschütze:** Freie Depots gießen, was fehlt: etwa einen Mörser je 18
   Soldaten (höchstens 30), dazu je bis zu zehn Haubitzen und Kanonen. Kanonen
-  nur, wenn genug Gold für ihren Unterhalt da ist.
+  nur, wenn genug Gold für ihren Unterhalt da ist. Ab 1.42-ai24 blockiert Forschung die Depots nicht
+  mehr: Solange Mörser fehlen, wird abwechselnd gegossen und geforscht, auch wenn die Armee groß genug ist.
 - **Belagerung:** Hat eine Armee mindestens drei Geschütze dabei, hält sie vor
   Türmen und Gebäuden Abstand, solange die Geschütze schießen, höchstens 3000
   Takte. Danach stürmt sie.
@@ -222,6 +227,8 @@ Auf „Leicht“ gilt das nicht; dort bleibt es bei der einfacheren Küstenabweh
   einen Auftrag, bei voller Schatzkammer auch in einer neuen Stadt mit wenigen Bauern (ab
   1.42-ai22). Sind alle ausgelastet und die Lager voll, kommt ein weiteres
   Gebäude dazu.
+- **Handel (ab 1.42-ai24):** Zahlt der Markt für einen Rohstoff kaum noch etwas, verkauft er den
+  nächsten; sehr große Vorräte auch zu schlechten Kursen, wenn etwa Gold fehlt.
 - **Sparen:** Ist die Armee dem stärksten Gegner deutlich überlegen, gibt er
   weniger für Soldaten aus, damit Forschung und 18. Jahrhundert bezahlbar
   bleiben.

@@ -46,7 +46,7 @@ Im Hauptmenü **Options** öffnen und in der Zeile über „Save Replay“ auf
 | Server URL | Adresse der Schnittstelle ohne `/chat/completions`. |
 | Model | Modellname, wie der Anbieter ihn schreibt. |
 | API Key | Bearer-Token des Anbieters. Wird als `*` angezeigt. **Strg+V fügt ihn aus der Zwischenablage ein.** Für ein lokales Ollama leer lassen. |
-| New Plan | Abstand zwischen zwei Plänen (2 bis 15 Minuten, Vorgabe 5). Zu Beginn jeder Angriffspause kommt immer ein neuer. |
+| New Plan | Abstand zwischen zwei Plänen (2 bis 15 Minuten, Vorgabe 5). Zu Beginn jeder Angriffspause kommt immer ein neuer. Während der Friedenszeit höchstens alle 10 Minuten und noch einmal kurz vor ihrem Ende. |
 | Connection | **Test connection** stellt dem Modell sofort eine kurze Testfrage mit den Werten auf der Seite, auch wenn sie noch nicht übernommen sind. |
 
 **Apply** speichert und übernimmt, **Cancel** verwirft die Änderungen.

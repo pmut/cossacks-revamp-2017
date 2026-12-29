@@ -61,7 +61,7 @@ Unless noted otherwise, they apply to random maps.
 - Every peasant has work, and new storehouses appear where there still is wood and stone
 - Up to eight building sites at once, plus houses
 - Every idle barracks, stable and town hall gets an order, also in a newly founded town
-- Trades surpluses on the market and helps allies with resources
+- Trades surpluses on the market, even at bad rates if gold is missing, and helps allies with resources
 - Protects ports, mines and the town hall with towers, and upgrades them
 
 ### Course of the game

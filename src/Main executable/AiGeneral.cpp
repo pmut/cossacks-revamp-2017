@@ -100,6 +100,7 @@ static int BoardClass[8];               //class of the next passenger
 static int BeachX[8], BeachY[8], BeachTick[8]; //landing place of the running operation
 static int BeachCount[8], BeachSince[8], BeachFirst[8];
 static int WaveTick[8];                 //the ferries put to sea, or -1
+static int SeaUnits[8];                 //those of AttackUnits who are still at sea
 static int NoBeachSince[8];             //no place for a base found since, or -1
 static int Escort[8];                   //percent of the fleet at the landing place
 static bool AtFront[8][AIG_MAXARMIES];  //belongs to the forward base
@@ -118,6 +119,8 @@ static int CalledBack[8];               //begin of the pause in which the armies
 static int BadPlace[8][AIG_MAXBAD], BadUntil[8][AIG_MAXBAD], BadArea[8][AIG_MAXBAD];
 
 //-------------------------------------------------------------------------//
+
+static void CollectSpots( byte NI );
 
 static void LogLine( int NI, const char* Text )
 {
@@ -216,11 +219,39 @@ void AIG_Reset( byte NI )
 	Truce.Quiet = -1;
 	TruceFresh = true;
 	AttackUnits[NI] = 0;
+	SeaUnits[NI] = 0;
 	AttackTick[NI] = -1;
 	OnlyHumans[NI] = false;
 	AnyHuman[NI] = false;
 	CalledBack[NI] = -1;
 	ReadConfig();
+}
+
+//An alliance was made or left by this computer player. Attacks are planned
+//anew, everything else goes on: the pause between the waves, the economy, and
+//the men on board of the ferries.
+void AIG_NewSides( byte NI )
+{
+	if (NI > 6 || !AIG_Active( NI ))
+	{
+		return;
+	}
+	City* CT = CITY + NI;
+	AIG_ResetBrain( &Brain[NI] );
+	for (int i = 0; i < AIG_MAXARMIES; i++)
+	{
+		SentState[NI][i] = -1;
+	}
+	memset( SiegeTick[NI], 0xFF, sizeof( SiegeTick[NI] ) );
+	RallyTick[NI] = -1;
+	MixTick[NI] = -1;
+	BeachTick[NI] = -1;
+	NoBeachSince[NI] = -1;
+	CollectSpots( NI );
+	if (AIO_NewSides( CT ))
+	{
+		AIG_TurnFerries( CT );
+	}
 }
 
 bool AIG_MayUnite()
@@ -554,6 +585,11 @@ static bool AllPause( int NI )
 	return Pausing( NI ) && AnyHuman[NI];
 }
 
+bool AIG_Rests( byte NI )
+{
+	return NI < 7 && AllPause( NI );
+}
+
 //Belongs the place an army attacks to a human player?
 static bool HumanAt( int NI, int x, int y )
 {
@@ -584,14 +620,21 @@ static void UpdateTruce( int NI )
 			Truce.State = AIG_PAUSE;
 			Truce.Since = tmtmt;
 			Truce.Length = Pause < 5 * kMinute ? Pause : 5 * kMinute;
-			LogLine( NI, "waves: loaded game or new alliances, no attacks on human players for a while" );
+			LogLine( NI, "waves: loaded game, no attacks on human players for a while" );
 			return;
 		}
 	}
 	int All = 0;
+	int Sea = 0;
 	for (int i = 0; i < 7; i++)
 	{
-		All += AttackTick[i] >= 0 && tmtmt - AttackTick[i] < 500 ? AttackUnits[i] : 0;
+		const bool Now = AttackTick[i] >= 0 && tmtmt - AttackTick[i] < 500;
+		All += Now ? AttackUnits[i] : 0;
+		Sea += Now ? SeaUnits[i] : 0;
+	}
+	if (Truce.State == AIG_WAVE && All && All == Sea)
+	{//Everybody is still at sea: the longest time of an attack begins ashore
+		Truce.Since = tmtmt;
 	}
 	const int Total = Truce.Total;
 	if (AIG_TruceStep( &Truce, tmtmt, All, Pause ))
@@ -991,7 +1034,9 @@ static void UpdateEmbark( City* CT, const AigArmy* Arm, int NA )
 	}
 	if (!Go)
 	{
-		Go = HomeUnits[NI] >= Need;
+		//If the sea belongs to the enemy, the ferries would be sunk at the pier.
+		//But nobody waits for better times forever.
+		Go = HomeUnits[NI] >= Need && ( !AIE_SeaTooDangerous( CT ) || tmtmt / ( 2 * kMinute ) % 4 == 0 );
 	}
 	if (HomeUnits[NI] < 15 || Danger || PeaceTimeLeft || OverseasSince[NI] < 0
 		|| ( AllPause( NI ) && AIG_TruceLeft( &Truce, tmtmt ) > kBoarding )
@@ -1296,11 +1341,13 @@ void AIG_City( City* CT )
 		In.Peace = In.Peace || ( Pausing( NI ) && OnlyHumans[NI] );
 		AIG_ThinkAway( B, In, FarOrd );
 	}
+	SeaUnits[NI] = 0;
 	AttackUnits[NI] = CountAttackers( NI, Arm, NA ) + CountAttackers( NI, Front, NB ) + CountAttackers( NI, Far, NF );
 	if (SeaBase && AnyHuman[NI] && HumanAt( NI, bx, by ) && !AIR_Sea( byte( NI ) ))
 	{//A landing is one attack from the first ferry to the last: the pause does
 		//not begin while the second crossing is on its way
-		AttackUnits[NI] += AIG_MenAtSea( CT );
+		SeaUnits[NI] = AIG_MenAtSea( CT );
+		AttackUnits[NI] += SeaUnits[NI];
 		for (int i = 0; i < NB && Truce.State == AIG_WAVE; i++)
 		{
 			const AigArmyState* St = &B->Army[Front[i].Id];
@@ -1334,6 +1381,11 @@ void AIG_City( City* CT )
 		{
 			Units += Front[i].Units;
 			Power += Front[i].Power;
+		}
+		if (PeaceTimeLeft)
+		{
+			sprintf( t, "waves: peace time, %d seconds left", PeaceTimeLeft );
+			LogLine( NI, t );
 		}
 		if (Truce.State == AIG_PAUSE)
 		{
@@ -1676,7 +1728,7 @@ bool AIG_WaveSails( City* CT, int Loaded, int All, int Men, int Waited )
 		return false;
 	}
 	//The warships clear the way first
-	if (AIO_Sea( byte( NI ) ) && AIE_FleetForce( CT ) >= 10 && Escort[NI] < 40 && Waited < 3000)
+	if (AIO_Sea( byte( NI ) ) && AIE_FleetForce( CT ) >= 10 && Escort[NI] < 40 && Waited < 6000)
 	{
 		return false;
 	}

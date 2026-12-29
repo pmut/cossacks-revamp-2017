@@ -61,7 +61,7 @@ Wenn nicht anders angegeben, gelten sie auf Zufallskarten.
 - Jeder Bauer hat Arbeit; neue Lager entstehen dort, wo es noch Holz und Stein gibt
 - Bis zu acht Baustellen gleichzeitig, Häuser zusätzlich
 - Jede freie Kaserne, jeder Stall und jedes Rathaus bekommt einen Auftrag, auch in einer neu gegründeten Stadt
-- Tauscht Überschüsse am Markt und hilft Verbündeten mit Rohstoffen
+- Tauscht Überschüsse am Markt, bei Goldmangel auch zu schlechten Kursen, und hilft Verbündeten mit Rohstoffen
 - Schützt Häfen, Minen und Rathaus mit Türmen und rüstet sie auf
 
 ### Spielverlauf

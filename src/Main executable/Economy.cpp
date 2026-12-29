@@ -647,11 +647,24 @@ void AI_BalanceResourcesOnMarket( byte NI )
 		}
 	}
 
-	//What to sell: the most valuable stock that is above the reserve
+	if (ECO.ResCostBuy[NI][Buy] <= 0 || ECO.ResCostBuy1[NI][Buy] <= 0)
+	{
+		return;
+	}
+
+	//What to sell: the most valuable stock that is above the reserve and that
+	//the market still pays for. Whoever has sold too much of one kind takes
+	//the next one, and a mountain of food is sold at almost any price.
 	int Sell = -1;
 	for (int i = 0; i < 6; i++)
 	{
-		if (i != Buy && Amount[i] > kAiSellReserve && ( -1 == Sell || Value[i] > Value[Sell] ))
+		if (i == Buy || Amount[i] <= kAiSellReserve || ( Sell >= 0 && Value[i] <= Value[Sell] ))
+		{
+			continue;
+		}
+		const double Now = ECO.ResCostSell[NI][i] / ECO.ResCostBuy[NI][Buy];
+		const double Nominal = ECO.ResCostSell1[NI][i] / ECO.ResCostBuy1[NI][Buy];
+		if (Now > 0 && Now * ( Amount[i] > 60000 ? 8 : 3 ) >= Nominal)
 		{
 			Sell = i;
 		}
@@ -661,17 +674,8 @@ void AI_BalanceResourcesOnMarket( byte NI )
 		return;
 	}
 
-	if (ECO.ResCostBuy[NI][Buy] <= 0 || ECO.ResCostBuy1[NI][Buy] <= 0)
-	{
-		return;
-	}
-	//Units of 'Buy' received for one unit of 'Sell', now and nominally
+	//Units of 'Buy' received for one unit of 'Sell'
 	double Rate = ECO.ResCostSell[NI][Sell] / ECO.ResCostBuy[NI][Buy];
-	double NominalRate = ECO.ResCostSell1[NI][Sell] / ECO.ResCostBuy1[NI][Buy];
-	if (Rate <= 0 || Rate * 3 < NominalRate)
-	{//The market is exhausted, wait until the rates recover
-		return;
-	}
 
 	int SellAmount = 0;
 	if (Bottleneck)

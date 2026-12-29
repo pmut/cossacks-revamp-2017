@@ -60,6 +60,7 @@ static const int kHoldPower = 180;      //soldiers of a base that can be left al
 static const int kFootPower = 60;       //a handful is enough to begin
 static const int kLostTicks = 900;      //nobody there for this long = lost
 static const int kMarchTicks = 12000;   //nobody got there in this time = given up
+static const int kVoyage = 30000;       //the same with men on board, waiting included
 static const int kSiteTicks = 64;       //pause between two attempts to find a place
 
 enum { BASE_NONE = 0, BASE_PLANNED, BASE_HELD };
@@ -70,7 +71,8 @@ struct AioBase
 	bool Sea;
 	int X, Y;                           //cells of 256 pixels
 	int BeachX, BeachY;
-	int Planned;                        //tick
+	int Planned;                        //tick; begins anew while men are on board
+	int First;                          //tick of the plan itself
 	int Since;                          //tick when the soldiers came
 	int Empty;                          //nobody there since this tick, or -1
 	int Next;                           //no new base before this tick
@@ -106,6 +108,7 @@ void AIO_Plan( City* CT, int x, int y, bool Sea, int bx, int by )
 	B->BeachX = bx;
 	B->BeachY = by;
 	B->Planned = tmtmt;
+	B->First = tmtmt;
 	B->Since = 0;
 	B->Empty = -1;
 	B->NextSite = 0;
@@ -614,6 +617,26 @@ static void Drop( City* CT, const char* Why )
 	B->Next = tmtmt + 3000;
 }
 
+//Old enemies are friends now, or the other way round. True: the landing place
+//that was planned makes no sense any more.
+bool AIO_NewSides( City* CT )
+{
+	AioBase* B = &Base[CT->NI];
+	if (B->State != BASE_PLANNED)
+	{
+		return false;
+	}
+	int ex, ey;
+	const int D = AIG_NearestEnemy( byte( CT->NI ), B->X, B->Y, &ex, &ey );
+	if (D >= 0 && D <= 40)
+	{
+		return false;
+	}
+	Drop( CT, "no enemies left" );
+	B->Next = 0;
+	return true;
+}
+
 void AIO_Step( City* CT, int Own )
 {
 	int NI = CT->NI;
@@ -689,6 +712,19 @@ void AIO_Step( City* CT, int Own )
 	int Enemy = AIG_EnemyPowerNear( byte( NI ), B->X, B->Y, 9 );
 	B->Seen = Enemy > B->Seen ? Enemy : B->Seen;
 
+	if (B->State == BASE_PLANNED && B->Sea)
+	{//The time runs for those who are on their way. Loading, waiting for the
+		//fleet and a long voyage took all of it, and the place was given up
+		//just before the ferries arrived.
+		if (AIG_Rests( byte( NI ) ))
+		{
+			B->First = B->Planned = tmtmt;
+		}
+		else if (tmtmt - B->First < kVoyage && AIG_MenOnBoard( CT ))
+		{
+			B->Planned = tmtmt;
+		}
+	}
 	if (B->State == BASE_PLANNED)
 	{
 		if (Own >= kFootPower || Ashore >= 3)

@@ -5732,6 +5732,30 @@ int AIG_MenAtSea( City* CT )
 	return Men;
 }
 
+//The same with those who wait on board for the others
+int AIG_MenOnBoard( City* CT )
+{
+	int Loaded, All, Men;
+	CountFerries( CT, &Loaded, &All, &Men );
+	return Men + AIG_MenAtSea( CT );
+}
+
+//The place where they wanted to land is no goal any more: choose another one
+void AIG_TurnFerries( City* CT )
+{
+	for ( int i = 0; i < MaxBrig; i++ )
+	{
+		Brigade* B2 = CT->Brigs + i;
+		if ( !B2->Enabled || !B2->NMemb || !B2->BOrder || B2->BOrder->BLink != &MakeDiversionLink )continue;
+		B_DiversionOrder* D2 = (B_DiversionOrder*) B2->BOrder;
+		OneObject* T2 = Group[B2->Memb[0]];
+		//Whoever lies at the beach already unloads
+		if ( !T2 || T2->Serial != B2->MembSN[0] || T2->Sdoxlo || !D2->Phase || T2->DstX > 0 )continue;
+		D2->CostPointIndex = -1;
+		T2->ClearOrders();
+	}
+}
+
 //Takes passenger q off the list
 static void DropPassenger( B_DiversionOrder* DORD, int q )
 {

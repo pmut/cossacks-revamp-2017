@@ -1700,6 +1700,27 @@ void AIE_ReportGuns( City* CT, char* Text )
 		Have[2], GunsWanted( CT, PushkaID, Men ), Open[0], Open[1], Open[2], Men );
 }
 
+//Research kept the depots busy for half an hour, and there was no mortar.
+//While most of the guns are missing, they cast and research by turns.
+bool AIE_GunsFirst( City* CT, OneObject* Depot )
+{
+	if (!AIG_Active( byte( CT->NI ) ) || CannonState == 1 || CT->Difficulty == 0 || !IsDepot( Depot->newMons )
+		|| CT->Nat->NFarms <= CT->Nat->NGidot + 1 || !( ( tmtmt / 3000 ) & 1 ))
+	{
+		return false;
+	}
+	const int Men = Soldiers( CT );
+	const int Want = GunsWanted( CT, SupMortID, Men );
+	int Have = 0;
+	for (int u = 0; u < CT->Nat->NMon && u < 2048; u++)
+	{
+		NewMonster* NM = CT->Nat->Mon[u]->newMons;
+		Have += !NM->Building && NM->Usage == SupMortID ? CT->UnitAmount[u] : 0;
+	}
+	static word Nothing[2048];
+	return Men >= 40 && Have * 2 < Want && ChooseGun( CT, Depot->NIndex, Men, Nothing ) >= 0;
+}
+
 //Work for the depots, those of the forward base first
 static void Artillery( City* CT )
 {
@@ -2019,7 +2040,9 @@ void AIE_Expand( City* CT )
 		}
 	}
 
-	if (( Budget || FrontBudget ) && !( ( tmtmt >> 3 ) & 3 ))
+	//Guns are few and depend on the number of soldiers: also while no more
+	//soldiers are trained
+	if (( Hands >= 40 || Threat ) && XRESRC( NI, FoodID ) >= 1500 && ( ( tmtmt >> 3 ) & 3 ) == 1)
 	{
 		Artillery( CT );
 	}

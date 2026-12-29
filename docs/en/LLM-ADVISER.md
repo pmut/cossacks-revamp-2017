@@ -44,7 +44,7 @@ Replay".
 | Server URL | Address of the interface without `/chat/completions`. |
 | Model | Model name as the provider spells it. |
 | API Key | Bearer token of the provider, shown as `*`. **Ctrl+V pastes it from the clipboard.** Leave empty for a local Ollama. |
-| New Plan | Time between two plans (2 to 15 minutes, default 5). There is always a new one when a pause between two waves begins. |
+| New Plan | Time between two plans (2 to 15 minutes, default 5). There is always a new one when a pause between two waves begins. During peace time at most every 10 minutes, and once more shortly before it ends. |
 | Connection | **Test connection** asks the model a short test question with the values on the page, even if they are not applied yet. |
 
 **Apply** saves and uses the changes, **Cancel** discards them. A status line below the

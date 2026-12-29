@@ -104,6 +104,8 @@ Zwischen Skript und Engine liegen jetzt vier Stellschrauben pro Computerspieler:
 | 2 | `target` | 0 = nächster Feind, 1–7 = Nation (Wert − 1) bevorzugen | Armeen suchen zuerst Ziele bei der Stadt dieser Nation. |
 | 3 | `armysize` | 1–4 | Armeen sammeln das x-Fache der üblichen Größe, bevor sie losziehen. |
 
+Die Stärke der Computerspieler (Regler und Anpassung) liegt in einem eigenen Modul, `AiBalance.cpp`.
+
 Ohne äußere Hilfe steht alles auf 0. Dann wirkt nur `military` nach einer festen
 Regel: Der kleinste der sechs Vorräte entscheidet (ab 15.000 ×2, ab 40.000 ×3,
 ab 100.000 ×4).

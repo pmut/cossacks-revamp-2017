@@ -661,6 +661,7 @@ static DWORD WINAPI ThreadMain( LPVOID )
 	bool Asked = false;
 	unsigned int LastSession = 0;
 	int LastPhase = 0;
+	int LastPeace = 0;
 	DWORD PauseSeen = 0;                 //begin of a pause that has no plan yet
 
 	while (!StopThread)
@@ -769,6 +770,15 @@ static DWORD WINAPI ThreadMain( LPVOID )
 				PauseSeen = PauseSeen ? PauseSeen : 1;
 			}
 			LastPhase = St.Phase;
+			//Peace time: nobody can attack yet, so ask seldom, and once more
+			//shortly before it ends
+			const int kLastSeconds = 150;
+			const bool PeaceEnds = Sess == LastSession && LastPeace > kLastSeconds && St.PeaceTimeLeft <= kLastSeconds;
+			LastPeace = St.PeaceTimeLeft;
+			if (St.PeaceTimeLeft > kLastSeconds && Interval < 600000)
+			{
+				Interval = 600000;
+			}
 			const bool ForWave = PauseSeen && GetTickCount() - PauseSeen > 20000;
 			if (!NAdvise)
 			{
@@ -779,7 +789,7 @@ static DWORD WINAPI ThreadMain( LPVOID )
 				}
 				SetStatus( Any ? "Waiting until the advised computer player has an army." : "No computer players to advise (only human players).", true );
 			}
-			else if (!Asked || Sess != LastSession || GetTickCount() - LastAsk >= Interval || ForWave)
+			else if (!Asked || Sess != LastSession || GetTickCount() - LastAsk >= Interval || ForWave || PeaceEnds)
 			{
 				Asked = true;
 				PauseSeen = 0;

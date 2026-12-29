@@ -93,7 +93,11 @@ humans in waves. The pause applies to all of them together.
 - **Wave:** It begins with the first attack on a human and ends when nobody has
   attacked for a minute and at least 150 men took part in total, or after 6 minutes at
   the latest. Since 1.42-ai22 troops at sea and at a base in front of a human count as
-  well: the ferries bring reinforcements within the same wave.
+  well: the ferries bring reinforcements within the same wave. Since 1.42-ai24 the 6
+  minutes only begin when somebody is ashore.
+- **Crossing (since 1.42-ai24):** A landing place is no longer given up while troops for it
+  are on board (about 9 minutes at most, not counting pauses). Before, it often expired
+  shortly before they arrived. If the enemy rules the sea, troops go on board less often.
 - **Pause:** 15 minutes. Armies withdraw, landings and raids stop, the fleet sails home.
   The computer players build, research and gather troops. Whoever comes too close is
   still fought.
@@ -149,7 +153,7 @@ maps only, not in missions).
   first 12 minutes. `unite=0` in `ai_general.cfg` switches this off in single player.
 
 Allies do not attack each other, computer players send resources, and they win together.
-After every change, attacks on humans rest for 5 minutes. Alliances are stored in saved
+Since 1.42-ai24 only those involved in a change plan anew; waves and pauses go on. Alliances are stored in saved
 games, a running notice is not. Humans can only ally with each other before the game.
 
 ## Artillery and sieges (since 1.42-ai17)
@@ -158,7 +162,8 @@ games, a running notice is not. Humans can only ally with each other before the 
   second one, and one at the forward base.
 - **Guns:** Idle depots cast what is missing: about one mortar per 18 soldiers (30 at
   most) and up to ten howitzers and ten cannons. Cannons only if there is enough gold
-  for their upkeep.
+  for their upkeep. Since 1.42-ai24 research no longer blocks the depots: while mortars
+  are missing they cast and research by turns, even if the army is large enough.
 - **Siege:** An army with at least three guns keeps its distance from towers and
   buildings while the guns shoot, for 3000 ticks at most. Then it storms.
 
@@ -203,6 +208,8 @@ None of this applies on "Easy", which keeps the simpler coastal defence.
 - **Training:** Every idle barracks, stable and town hall gets an order; with a full
   treasury also in a new town with few peasants (since 1.42-ai22). If all are busy
   and the stocks are full, another building is added.
+- **Trade (since 1.42-ai24):** If the market hardly pays for one resource any more, the
+  next one is sold; very large stocks also at bad rates, for example when gold is missing.
 - **Saving:** If the army is much stronger than the strongest enemy, it spends less on
   soldiers so that research and the 18th century remain affordable.
 

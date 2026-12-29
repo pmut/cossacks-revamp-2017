@@ -19,6 +19,10 @@ void AIG_ResetShips();
 bool AIG_MayUnite();
 //New game or loaded game
 void AIG_Reset( byte NI );
+//This computer player has new friends or has lost some
+void AIG_NewSides( byte NI );
+//Landings, raids and the fleet rest until the next wave
+bool AIG_Rests( byte NI );
 //Once per AI cycle of the city, before armies are formed
 void AIG_City( City* CT );
 //A new army took this slot
@@ -91,6 +95,8 @@ void AIG_ResetFerries( byte NI );
 //Brigade.cpp: soldiers on the way over the sea, squadrons without an order
 //get one, and a line for the log
 int AIG_MenAtSea( City* CT );
+int AIG_MenOnBoard( City* CT );  //and those who wait in the port
+void AIG_TurnFerries( City* CT ); //the landing place has changed
 void AIG_FleetCare( City* CT );
 void AIG_FleetReport( City* CT, char* Text );
 //Water area at or next to a place (units of 64 pixels), or -1

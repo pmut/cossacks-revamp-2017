@@ -2683,7 +2683,7 @@ void City::ProcessCreation()
 			{
 				//upgrade
 				OneObject* POB = Group[PRP->ProducerIndex];
-				if ( POB )
+				if ( POB && !( Parallel && AIE_GunsFirst( this, POB ) ) )
 				{
 					POB->PerformUpgrade( PRP->NIndex, PRP->ProducerIndex );
 				}
