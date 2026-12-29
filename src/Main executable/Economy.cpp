@@ -687,6 +687,12 @@ void AI_BalanceResourcesOnMarket( byte NI )
 		if (Amount[Buy] < kAiBalanceLimit && Value[Sell] > Value[Buy] * 8)
 		{//Stocks are badly unbalanced, even them out step by step
 			SellAmount = Amount[Sell] / 10;
+			//A tenth of five million gold is a million food nobody needs
+			const double Most = 3.0 * kAiBalanceLimit / Rate;
+			if (SellAmount > Most)
+			{
+				SellAmount = int( Most );
+			}
 		}
 	}
 

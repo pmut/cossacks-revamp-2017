@@ -408,8 +408,9 @@ const char* LlmCore_SystemPrompt()
 		"- reason: one short sentence that names the numbers you based it on.\n"
 		"\n"
 		"How to plan:\n"
-		"- Compare \"defence\" of an option with \"army\" of the nation. Below half of it: a good "
-		"target. Above it: only worth it if nothing else is left.\n"
+		"- \"odds\" already compares the defence of an option with the army of the nation. Do not "
+		"calculate it again. Prefer good odds, then the highest \"worth\". Take poor odds only if "
+		"nothing else is left. Hopeless places are not listed.\n"
 		"- Read \"last_operations\". If an attack was beaten somewhere, do not simply repeat it: "
 		"take another place, or focus on what was missing.\n"
 		"- Mines and ports are usually weakly defended, and without them an enemy runs out of "
@@ -430,6 +431,20 @@ const char* LlmCore_SystemPrompt()
 		"{\"plans\": [{\"nation\": <number>, \"target\": <option id or null>, \"role\": \"main\", "
 		"\"focus\": \"balanced\", \"ally\": <number or null>, \"reason\": \"<one short sentence>\"}]}\n"
 		"Give exactly one entry for every nation in \"make_plans_for\".";
+}
+
+//Small models cannot tell that 1130 defenders are too many for an army of
+//104, so they are told. 0 = hopeless, not offered at all.
+static int Odds( const LlmNation& N, const LlmOption& O )
+{
+	const double Need = double( O.Defence ) + O.Beaten;
+	return Need * 2 <= N.Power ? 3 : ( Need * 1.25 <= N.Power ? 2 : ( Need <= N.Power * 1.25 ? 1 : 0 ) );
+}
+
+//Without an army there is nothing to plan: that costs only tokens
+static bool Plans( const LlmNation& N )
+{
+	return N.Computer && N.Advised && N.Power >= LLM_MIN_ARMY;
 }
 
 std::string LlmCore_BuildQuestion( const LlmState& S, int* NAdvise )
@@ -477,10 +492,19 @@ std::string LlmCore_BuildQuestion( const LlmState& S, int* NAdvise )
 			Append( Q, ",\"ferries\":%d", N.Ferries );
 			Q += N.BaseReady == 2 ? ",\"forward_base\":\"ready\"" : ( N.BaseReady ? ",\"forward_base\":\"being set up\"" : ",\"forward_base\":\"none\"" );
 			Q += ",\"options\":[";
+			int Shown = 0;
 			for (int k = 0; k < N.NOptions; k++)
 			{
 				const LlmOption& O = N.Options[k];
-				Append( Q, k ? ",{\"id\":%d" : "{\"id\":%d", k + 1 );
+				if (!Odds( N, O ))
+				{
+					continue;
+				}
+				static const char* kOdds[4] = { "", "poor", "fair", "good" };
+				Append( Q, Shown++ ? ",{\"id\":%d" : "{\"id\":%d", k + 1 );
+				Q += ",\"odds\":\"";
+				Q += kOdds[Odds( N, O )];
+				Q += "\"";
 				Append( Q, ",\"enemy\":%d,\"what\":\"", O.Owner );
 				Q += kKind[O.Kind < 0 || O.Kind > 4 ? 4 : O.Kind];
 				Q += "\",\"where\":\"";
@@ -543,7 +567,7 @@ std::string LlmCore_BuildQuestion( const LlmState& S, int* NAdvise )
 	int Count = 0;
 	for (int i = 0; i < S.N; i++)
 	{
-		if (S.Nations[i].Computer && S.Nations[i].Advised)
+		if (Plans( S.Nations[i] ))
 		{
 			Append( Q, Count ? ",%d" : "%d", S.Nations[i].Nation );
 			Count++;
@@ -838,7 +862,7 @@ int LlmCore_ParseOrders( const std::string& Content, const LlmState& S,
 				Me = &S.Nations[k];
 			}
 		}
-		if (!Me || !Me->Computer || !Me->Advised)
+		if (!Me || !Plans( *Me ))
 		{
 			continue;
 		}
@@ -861,7 +885,7 @@ int LlmCore_ParseOrders( const std::string& Content, const LlmState& S,
 		//Only one of the places the general has offered
 		int Id;
 		const LlmOption* Place = 0;
-		if (AsInt( O.Get( "target" ), &Id ) && Id >= 1 && Id <= Me->NOptions)
+		if (AsInt( O.Get( "target" ), &Id ) && Id >= 1 && Id <= Me->NOptions && Odds( *Me, Me->Options[Id - 1] ))
 		{
 			Place = &Me->Options[Id - 1];
 			D.Value[LLM_PLACE] = 1 + Place->X + Place->Y * 1024;

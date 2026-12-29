@@ -1789,8 +1789,9 @@ void AIE_Urgent( City* CT )
 	{
 		Depots( CT );
 	}
-	if (NPeasants[NI] >= 60)
-	{//Without a market one empty stock stops everything
+	if (NPeasants[NI] >= 60 || ( NPeasants[NI] >= 12 && XRESRC( NI, GoldID ) > 50000 ))
+	{//Without a market one empty stock stops everything. A new town with the
+		//treasure of the old one needs it first of all.
 		Nation* NT = CT->Nat;
 		int Market = -1;
 		bool Have = false;
@@ -1917,8 +1918,9 @@ void AIE_Expand( City* CT )
 	{//One cycle for upgrades: a busy building does not offer them
 		Budget = 0;
 	}
-	if (Hands < 40 && !Threat)
-	{//First the economy
+	const bool Rich = XRESRC( NI, GoldID ) > 100000 && XRESRC( NI, FoodID ) > 20000;
+	if (Hands < ( Rich ? 10 : 40 ) && !Threat)
+	{//First the economy, unless the treasury is full
 		Budget = 0;
 	}
 	if (XRESRC( NI, FoodID ) < 1500 && !Threat)

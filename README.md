@@ -50,7 +50,8 @@ Unless noted otherwise, they apply to random maps.
 
 - **Ships no longer get stuck:** the computer's ships slip past their own and allied ships
 - Builds ports, ferries and warships on its own when no enemy can be reached on foot
-- Several ferries load and land together, with peasants on board
+- Up to 14 ferries load and land together, with peasants on board, and bring reinforcements within the same wave
+- Squadrons that get nowhere receive new orders
 - Warships sail ahead, in fleets instead of one by one
 - Ferries look for another beach when one is blocked
 - Defends its coast with towers and ships, and researches frigates and ships of the line
@@ -59,7 +60,7 @@ Unless noted otherwise, they apply to random maps.
 
 - Every peasant has work, and new storehouses appear where there still is wood and stone
 - Up to eight building sites at once, plus houses
-- Every idle barracks, stable and town hall gets an order
+- Every idle barracks, stable and town hall gets an order, also in a newly founded town
 - Trades surpluses on the market and helps allies with resources
 - Protects ports, mines and the town hall with towers, and upgrades them
 

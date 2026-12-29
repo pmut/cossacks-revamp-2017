@@ -54,7 +54,8 @@ Ist kein Gegner zu Fuß erreichbar, bereitet der General eine Landung vor:
 
 1. Er baut, was ein Hafen voraussetzt (Markt), dann den Hafen, dann Schmiede
    und Artilleriedepot für die Fähren.
-2. Je nach Heeresgröße entstehen drei bis acht Fähren, dazu Kriegsschiffe.
+2. Je nach Heeresgröße entstehen drei bis acht Fähren, dazu Kriegsschiffe. Auf den
+   beiden höchsten Stufen sind es bis zu 14 (ab 1.42-ai22).
 3. Ab 60 wartenden Soldaten (im Lauf der Partie bis 120) beginnt die
    Einschiffung. Alle Fähren laden gleichzeitig und gemischt.
 4. Sie fahren gemeinsam zu einem Strand mit schwacher Verteidigung und
@@ -73,7 +74,7 @@ vor dem Gegner fest und greift von dort an:
 1. **Platz wählen:** auf dem Landweg die letzte sichere Stelle vor der
    feindlichen Stadt, auf Inselkarten ein Strand mit Raum dahinter. Orte, an
    denen er geschlagen wurde, meidet er eine Zeit lang.
-2. **Gemeinsam hin:** Die erste Welle fährt mit bis zu vier Fähren zugleich.
+2. **Gemeinsam hin:** Mehrere Fähren fahren zugleich.
    Fregatten und Linienschiffe fahren voraus und warten neben dem Strand. Alle Fähren landen am selben Ort.
    Zu Lande marschiert die Hauptarmee zuerst.
 3. **Bauen:** Bis zu 20 Bauern kommen mit und fangen an, sobald die ersten an
@@ -87,7 +88,9 @@ vor dem Gegner fest und greift von dort an:
 4. **Dort ausbilden:** Ställe und Kasernen am Stützpunkt haben Vorrang bei Geld und
    Wohnraum. Neue Soldaten sammeln sich gleich dort.
 5. **Angreifen:** erst wenn ein Turm und ein Stall oder eine Kaserne stehen und die Übermacht reicht.
-   Geschlagene Truppen ziehen sich zum Stützpunkt zurück.
+   Geschlagene Truppen ziehen sich zum Stützpunkt zurück. Ab 1.42-ai22 bricht ein großer
+   Angriff nicht mehr ab, nur weil ein paar Reiter am Stützpunkt auftauchen, und
+   verstreute Verteidiger schließen sich zu einer Armee zusammen.
 6. **Vorrücken:** Ist rundherum nichts mehr zu holen, zieht der Stützpunkt
    weiter.
 
@@ -101,7 +104,8 @@ Menschen in Wellen an. Die Pause gilt für alle gemeinsam.
 
 - **Welle:** Sie beginnt mit dem ersten Angriff auf einen Menschen und endet,
   wenn eine Minute lang niemand mehr angreift und insgesamt mindestens 150 Mann
-  beteiligt waren, spätestens nach 6 Minuten.
+  beteiligt waren, spätestens nach 6 Minuten. Ab 1.42-ai22 zählen Truppen auf See und am
+  Stützpunkt vor einem Menschen mit: Die Fähren bringen in derselben Welle Nachschub.
 - **Pause:** 15 Minuten. Die Armeen ziehen sich zurück, Landungen und Überfälle
   ruhen, die Flotte fährt heim. Die Computerspieler bauen, forschen und sammeln
   Truppen. Wer ihnen zu nahe kommt, wird weiterhin bekämpft.
@@ -177,6 +181,8 @@ Ist Artillerie in den Spieloptionen abgeschaltet, entfällt das.
   Sekunden lang nicht voran, gleitet es an eigenen und verbündeten Schiffen vorbei.
   Feindliche Schiffe versperren weiterhin den Weg. Für Schiffe menschlicher
   Spieler ändert sich nichts.
+- **Kein Stillstand (ab 1.42-ai22):** Kommt ein Geschwader etwa 35 Sekunden lang nicht ans
+  Ziel, bekommt es neue Befehle. Neue Schiffe, die im Dock ohne Befehl lagen, laufen aus.
 
 Auf „Leicht“ gilt das nicht; dort bleibt es bei der einfacheren Küstenabwehr.
 
@@ -188,7 +194,8 @@ Auf „Leicht“ gilt das nicht; dort bleibt es bei der einfacheren Küstenabweh
 - **Baustellen:** Bis zu acht gleichzeitig (eine je 15 Bauern), Häuser
   zusätzlich. Eine erfolglose Platzsuche hält nichts anderes mehr auf.
 - **Ausbildung:** Jede freie Kaserne, jeder Stall und jedes Rathaus bekommt
-  einen Auftrag. Sind alle ausgelastet und die Lager voll, kommt ein weiteres
+  einen Auftrag, bei voller Schatzkammer auch in einer neuen Stadt mit wenigen Bauern (ab
+  1.42-ai22). Sind alle ausgelastet und die Lager voll, kommt ein weiteres
   Gebäude dazu.
 - **Sparen:** Ist die Armee dem stärksten Gegner deutlich überlegen, gibt er
   weniger für Soldaten aus, damit Forschung und 18. Jahrhundert bezahlbar
@@ -216,7 +223,7 @@ Spielordner:
 In Klammern steht die Stärke, danach der Ort in Kartenfeldern zu 256 Pixeln.
 Alle 1500 Takte folgt eine Übersicht mit Truppen, Mix und Wirtschaft (Bauern
 ohne Arbeit, Baustellen, untätige Kasernen, Vorräte) und Flotte (`navy:`,
-Schiffe, Forschung, Türme), Artillerie (`guns:`, vorhanden und gewünscht) und zum Stützpunkt (`base:`), in Not auch zur Stadt (`town:`), dazu
+Schiffe, Forschung, Türme; `fleet:`, größtes Geschwader mit Ort und Ziel), Artillerie (`guns:`, vorhanden und gewünscht) und zum Stützpunkt (`base:`), in Not auch zur Stadt (`town:`), dazu
 Beginn und Ende der Wellen (`waves:`), der Plan des Beraters (`plan:`) und der Vergleich mit und ohne ihn
 (`compare:`). Die Datei darf
 jederzeit gelöscht werden.

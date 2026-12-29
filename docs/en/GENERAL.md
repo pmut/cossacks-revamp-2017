@@ -50,6 +50,7 @@ If no opponent can be reached on foot, the general prepares a landing:
 1. It builds what a port requires (market), then the port, then the blacksmith and the
    artillery depot for the ferries.
 2. Depending on the size of the army it builds three to eight ferries, plus warships.
+   On the two highest levels up to 14 (since 1.42-ai22).
 3. Boarding starts with 60 waiting soldiers (rising to 120). All ferries load at the
    same time, with mixed troops.
 4. They sail together to a weakly defended beach with worthwhile targets behind it.
@@ -77,7 +78,9 @@ front of the enemy and attacks from there:
 4. **Training there:** Stables and barracks at the base come first for money and
    housing. New soldiers gather on the spot.
 5. **Attacking:** only when a tower and a stable or barracks stand and the advantage is
-   large enough. Beaten troops retreat to the base.
+   large enough. Beaten troops retreat to the base. Since 1.42-ai22 a large attack no
+   longer turns back because a few riders show up at the base, and scattered defenders
+   join into one army.
 6. **Moving on:** When there is nothing left to take around it, the base moves on.
 
 Targets near its own town are still attacked directly. There is no base on "Easy".
@@ -89,7 +92,8 @@ humans in waves. The pause applies to all of them together.
 
 - **Wave:** It begins with the first attack on a human and ends when nobody has
   attacked for a minute and at least 150 men took part in total, or after 6 minutes at
-  the latest.
+  the latest. Since 1.42-ai22 troops at sea and at a base in front of a human count as
+  well: the ferries bring reinforcements within the same wave.
 - **Pause:** 15 minutes. Armies withdraw, landings and raids stop, the fleet sails home.
   The computer players build, research and gather troops. Whoever comes too close is
   still fought.
@@ -159,6 +163,8 @@ None of this happens if artillery is disabled in the game options.
 - **No jams (since 1.42-ai15):** If a computer player's ship makes no headway for a second
   or two, it slips past its own and allied ships. Enemy ships still block the way.
   Nothing changes for the ships of human players.
+- **No standstill (since 1.42-ai22):** A squadron that gets nowhere for about 35 seconds
+  receives new orders. New ships that lay in the dock without an order put to sea.
 
 None of this applies on "Easy", which keeps the simpler coastal defence.
 
@@ -169,7 +175,8 @@ None of this applies on "Easy", which keeps the simpler coastal defence.
   storehouse, a new one is built where there still are some.
 - **Building sites:** Up to eight at once (one per 15 peasants), plus houses. A failed
   search for a place no longer holds up anything else.
-- **Training:** Every idle barracks, stable and town hall gets an order. If all are busy
+- **Training:** Every idle barracks, stable and town hall gets an order; with a full
+  treasury also in a new town with few peasants (since 1.42-ai22). If all are busy
   and the stocks are full, another building is added.
 - **Saving:** If the army is much stronger than the strongest enemy, it spends less on
   soldiers so that research and the 18th century remain affordable.

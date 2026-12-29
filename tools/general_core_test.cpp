@@ -233,6 +233,16 @@ static void Run( World* W, int Thinks )
 	}
 }
 
+static void SetAttack( World* W, int i, int x, int y )
+{
+	AigArmyState* St = &W->B.Army[W->Army[i].Id];
+	St->State = AIG_ATTACK;
+	St->X = x;
+	St->Y = y;
+	St->Since = W->Tick;
+	St->StartPower = W->Army[i].Power;
+}
+
 static int CountState( World* W, int State )
 {
 	int n = 0;
@@ -617,6 +627,30 @@ int main( int argc, char** )
 	AddSpot( &W, 10, 40, 100, 0, 100 );
 	Run( &W, 4 );
 	Check( "plan: dropped after two defeats", W.B.Launches == 1 && W.B.Army[0].Y == 40 );
+
+	//--- a few riders do not stop a large attack, a real threat does
+	for (int Riders = 170; Riders <= 3000; Riders += 2830)
+	{
+		Init( &W );
+		W.Growth = 0;
+		AddSpot( &W, 60, 10, 2000, 0, 300 );
+		AddArmy( &W, 35, 10, 400, 6800 );
+		SetAttack( &W, 0, 60, 10 );
+		AddSpot( &W, 12, 10, Riders, 0, 0 );
+		Run( &W, 1 );
+		const int State = W.B.Army[W.Army[0].Id].State;
+		Check( Riders < 1000 ? "attack goes on despite a few riders" : "attack is called back when the town is in danger",
+			State == ( Riders < 1000 ? AIG_ATTACK : AIG_DEFEND ) );
+	}
+	//--- defenders who stand together become one army
+	{
+		Init( &W );
+		W.Growth = 0;
+		AddSpot( &W, 17, 10, 900, 0, 0 );
+		for (int i = 0; i < 12; i++) AddArmy( &W, 10 + i % 3, 10, 4, 60 );
+		Run( &W, 3 );
+		Check( "defenders become one army", W.NArmy <= 2 );
+	}
 
 	//--- waves against human players
 	{

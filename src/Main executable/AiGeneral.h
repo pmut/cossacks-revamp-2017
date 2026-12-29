@@ -86,6 +86,13 @@ bool AIG_IsBadBeach( City* CT, int Place );
 //Can a ship sail from one place to the other? Both in cells of 64 pixels.
 bool AIG_SeaWay( int x1, int y1, int x2, int y2 );
 void AIG_ResetFerries( byte NI );
+//Brigade.cpp: soldiers on the way over the sea, squadrons without an order
+//get one, and a line for the log
+int AIG_MenAtSea( City* CT );
+void AIG_FleetCare( City* CT );
+void AIG_FleetReport( City* CT, char* Text );
+//Water area at or next to a place (units of 64 pixels), or -1
+int AIG_WaterAreaAt( int x, int y );
 //Shall the loaded ferries put to sea now? Loaded, All: ferries at the own
 //coast; Men: on board; Waited: ticks since this one is full
 bool AIG_WaveSails( City* CT, int Loaded, int All, int Men, int Waited );

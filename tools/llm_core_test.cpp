@@ -83,11 +83,25 @@ int main()
 	Check( "advise list in the question", Q.find( "\"make_plans_for\":[2,3]" ) != std::string::npos );
 	Check( "resources in the question", Q.find( "\"gold\":45000" ) != std::string::npos );
 	Check( "threat in the question", Q.find( "\"town_under_attack\":true" ) != std::string::npos );
-	Check( "options in the question", Q.find( "{\"id\":1,\"enemy\":0,\"what\":\"town\",\"where\":\"east\",\"worth\":480,\"defence\":2300,\"towers\":6,\"distance\":60,\"way\":\"sea\",\"beaten_there_by\":1200}" ) != std::string::npos );
+	Check( "options in the question", Q.find( "{\"id\":1,\"odds\":\"poor\",\"enemy\":0,\"what\":\"town\",\"where\":\"east\",\"worth\":480,\"defence\":2300,\"towers\":6,\"distance\":60,\"way\":\"sea\",\"beaten_there_by\":1200}" ) != std::string::npos );
 	Check( "earlier attacks in the question", Q.find( "\"last_operations\":[{\"minutes_ago\":9,\"enemy\":0,\"where\":\"east\",\"option\":1,\"sent\":3968,\"left\":1379,\"result\":\"beaten\"}]" ) != std::string::npos );
 	Check( "pause and allies in the question", Q.find( "\"phase\":\"pause\",\"next_wave_in_minutes\":13" ) != std::string::npos
 		&& Q.find( "\"possible_allies\":[0]" ) != std::string::npos && Q.find( "\"allies\":[3]" ) != std::string::npos );
 	Check( "not too long for a small context", ( Q.size() + strlen( LlmCore_SystemPrompt() ) ) / 3 < 3500 );
+
+	{//what cannot succeed is not offered, and nobody plans without an army
+		LlmState S3 = S;
+		S3.Nations[1].Power = 1000;
+		std::string Q3 = LlmCore_BuildQuestion( S3, &NAdvise );
+		Check( "hopeless places are left out", Q3.find( "\"options\":[{\"id\":2,\"odds\":\"good\"" ) != std::string::npos && NAdvise == 2 );
+		LlmDecision D3[8];
+		std::string E3;
+		Check( "hopeless places are refused", LlmCore_ParseOrders( "{\"plans\":[{\"nation\":2,\"target\":1}]}", S3, D3, 8, 0, &E3 ) == 1
+			&& !D3[0].Value[LLM_PLACE] );
+		S3.Nations[1].Power = 104;
+		LlmCore_BuildQuestion( S3, &NAdvise );
+		Check( "no plan without an army", NAdvise == 1 );
+	}
 
 	//--- request body ---
 	std::string R = LlmCore_BuildRequest( "qwen3:14b", "line 1\n\"quoted\"", Q, true, 1000, 0.2 );

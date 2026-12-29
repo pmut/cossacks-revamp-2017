@@ -18,6 +18,7 @@ static const int kPatience = 5000;  //ticks after which less superiority is acce
 static const int kMemoryHalf = 4000;//ticks after which a defeat counts half
 static const int kMarchMax = 14000; //an attack that takes longer is given up
 static const int kBaseDist = 28;    //targets farther away get a forward base first
+static const int kNoRecall = 4;      //an attack so many times as strong as a threat goes on
 static const int kWaveBig = 150;    //so many attackers make a large attack
 static const int kWaveMax = 21000;  //about 6 minutes: then it is enough in any case
 static const int kWaveQuiet = 3500; //about a minute without an attack: it is over
@@ -554,8 +555,9 @@ void AIG_Think( AigBrain* B, const AigInput& In, AigOrder* Out )
 						continue;
 					}
 					int D = In.Distance( In.Armies[i].X, In.Armies[i].Y, TX, TY, In.User );
-					if (D < 0 || ( Pass == 1 && D > 60 ))
-					{//Cannot get there, or would come too late anyway
+					if (D < 0 || ( Pass == 1 && ( D > 60 || In.Armies[i].Power > Threat * kNoRecall ) ))
+					{//Cannot get there, or would come too late anyway, or the
+						//attack is worth more than a dozen riders behind it
 						continue;
 					}
 					if (D < BestD)
@@ -582,7 +584,8 @@ void AIG_Think( AigBrain* B, const AigInput& In, AigOrder* Out )
 				AigArmyState* St = &B->Army[In.Armies[i].Id];
 				if (St->State != AIG_DEFEND)
 				{
-					Say( In, "army %d (%d) defends at %d,%d against %d", In.Armies[i].Id, In.Armies[i].Power, TX, TY, Threat );
+					Say( In, Hold ? "army %d (%d) holds the town, enemies at %d,%d are too strong: %d"
+						: "army %d (%d) defends at %d,%d against %d", In.Armies[i].Id, In.Armies[i].Power, TX, TY, Threat );
 				}
 				SetState( B, In.Armies[i].Id, AIG_DEFEND, Hold ? In.HomeX : TX, Hold ? In.HomeY : TY, In.Tick );
 			}
@@ -629,6 +632,40 @@ void AIG_Think( AigBrain* B, const AigInput& In, AigOrder* Out )
 			if (i != Main)
 			{
 				Out[i].MergeInto = In.Armies[Main].Id;
+			}
+		}
+	}
+
+	//Defenders standing together become one as well: at a landing place they
+	//arrive in handfuls and would fight and die in handfuls
+	for (int i = 0; i < N; i++)
+	{
+		const AigArmy& A = In.Armies[i];
+		int Best = -1;
+		for (int k = 0; k < N && B->Army[A.Id].State == AIG_DEFEND; k++)
+		{
+			const AigArmy& O = In.Armies[k];
+			if (k == i || B->Army[O.Id].State != AIG_DEFEND || AIG_Dist( O.X - A.X, O.Y - A.Y ) > kMergeDist
+				|| O.Power < A.Power || ( O.Power == A.Power && k > i )
+				|| In.Distance( A.X, A.Y, O.X, O.Y, In.User ) < 0)
+			{
+				continue;
+			}
+			Best = Best < 0 || O.Power > In.Armies[Best].Power ? k : Best;
+		}
+		if (Best >= 0)
+		{
+			Out[i].MergeInto = In.Armies[Best].Id;
+		}
+	}
+	//Not into an army that is merged away itself in the same moment
+	for (int i = 0; i < N; i++)
+	{
+		for (int k = 0; k < N; k++)
+		{
+			if (Out[i].MergeInto >= 0 && In.Armies[k].Id == Out[i].MergeInto && Out[k].MergeInto >= 0)
+			{
+				Out[i].MergeInto = -1;
 			}
 		}
 	}

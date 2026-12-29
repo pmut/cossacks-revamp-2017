@@ -68,7 +68,8 @@ single type of unit, you will be countered.
 If no opponent can be reached on foot, the computer builds ports, ferries and
 warships. Several ferries land together, and peasants put up towers, a stable, an
 artillery depot and barracks. The attacks start from there. It sets up such bases
-on large land maps as well.
+on large land maps as well. On the two highest levels up to 14 ferries come, and they
+fetch reinforcements within the same wave.
 
 **What it means for you:** The best moment to step in is the landing itself, before
 the first tower stands. Warships off your own coast pay for themselves.

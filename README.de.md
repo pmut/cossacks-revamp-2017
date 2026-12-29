@@ -50,7 +50,8 @@ Wenn nicht anders angegeben, gelten sie auf Zufallskarten.
 
 - **Schiffe bleiben nicht mehr stecken:** Schiffe des Computers gleiten an eigenen und verbündeten vorbei
 - Baut von sich aus Häfen, Fähren und Kriegsschiffe, wenn kein Gegner zu Fuß erreichbar ist
-- Mehrere Fähren laden und landen gemeinsam, mit Bauern an Bord
+- Bis zu 14 Fähren laden und landen gemeinsam, mit Bauern an Bord, und holen in derselben Welle Nachschub
+- Geschwader, die nicht vorankommen, bekommen neue Befehle
 - Kriegsschiffe fahren voraus, in Flotten statt einzeln
 - Fähren suchen einen anderen Strand, wenn einer versperrt ist
 - Verteidigt die Küste mit Türmen und Schiffen und erforscht Fregatten und Linienschiffe
@@ -59,7 +60,7 @@ Wenn nicht anders angegeben, gelten sie auf Zufallskarten.
 
 - Jeder Bauer hat Arbeit; neue Lager entstehen dort, wo es noch Holz und Stein gibt
 - Bis zu acht Baustellen gleichzeitig, Häuser zusätzlich
-- Jede freie Kaserne, jeder Stall und jedes Rathaus bekommt einen Auftrag
+- Jede freie Kaserne, jeder Stall und jedes Rathaus bekommt einen Auftrag, auch in einer neu gegründeten Stadt
 - Tauscht Überschüsse am Markt und hilft Verbündeten mit Rohstoffen
 - Schützt Häfen, Minen und Rathaus mit Türmen und rüstet sie auf
 

@@ -711,7 +711,9 @@ static DWORD WINAPI ThreadMain( LPVOID )
 		else if (Sess != DiagSession)
 		{//New game: write down what the adviser sees, once
 			DiagSession = Sess;
-			std::string D = "new game:";
+			std::string D = "new or loaded game:";
+			int With = -1;          //strongest computer player of each kind
+			int Without = -1;
 			for (int i = 0; i < St.N; i++)
 			{
 				char b[96];
@@ -725,6 +727,13 @@ static DWORD WINAPI ThreadMain( LPVOID )
 					D += b;
 				}
 				D += N.Computer ? ( N.Advised ? " with adviser" : " without adviser" ) : "";
+				if (N.Computer)
+				{
+					sprintf( b, ", army %d", N.Power );
+					D += b;
+					int* P = N.Advised ? &With : &Without;
+					*P = N.Power > *P ? N.Power : *P;
+				}
 				D += i + 1 < St.N ? "," : "";
 			}
 			D += Mission ? "; mission: not advised" : "; random map";
@@ -733,6 +742,10 @@ static DWORD WINAPI ThreadMain( LPVOID )
 				D += ", paused";
 			}
 			Log( D );
+			if (With >= 0 && Without >= 0 && ( With > 2 * Without + 500 || Without > 2 * With + 500 ))
+			{
+				Log( "This comparison says nothing about the adviser: the computer players are not equally strong. Start a new map for it." );
+			}
 			continue;
 		}
 		else if (Mission)
@@ -759,7 +772,12 @@ static DWORD WINAPI ThreadMain( LPVOID )
 			const bool ForWave = PauseSeen && GetTickCount() - PauseSeen > 20000;
 			if (!NAdvise)
 			{
-				SetStatus( "No computer players to advise (only human players).", true );
+				bool Any = false;
+				for (int i = 0; i < St.N; i++)
+				{
+					Any = Any || ( St.Nations[i].Computer && St.Nations[i].Advised );
+				}
+				SetStatus( Any ? "Waiting until the advised computer player has an army." : "No computer players to advise (only human players).", true );
 			}
 			else if (!Asked || Sess != LastSession || GetTickCount() - LastAsk >= Interval || ForWave)
 			{

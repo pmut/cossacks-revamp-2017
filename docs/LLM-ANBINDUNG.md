@@ -201,6 +201,11 @@ Spielzahlen, keine Namen, keine Chatnachrichten, keine Daten vom Rechner.
 ### Feste Grenzen
 
 - Es kann nur Orte wählen, die das Spiel ihm anbietet. Alles andere wird verworfen.
+- **Ab 1.42-ai22 rechnet das Spiel die Aussichten aus** (`odds`: gut, mittel, schlecht). Aussichtslose
+  Ziele werden nicht mehr angeboten. Anlass: `qwen3:14b` hielt 1130 Verteidiger für schwach gegen
+  eine eigene Armee von 104.
+- Ein Computerspieler fast ohne Armee (Stärke unter 300) wird nicht beraten. Das spart Tokens.
+- Im Vergleich steht eine Warnung in `llm_adviser.log`, wenn die Computerspieler ungleich stark sind.
 - **Der General lehnt Aussichtsloses ab:** Er greift auch einen geplanten Ort nur mit genug Übermacht an.
 - Nach zwei Niederlagen am selben Ort gilt der Plan nicht mehr, sonst nach etwa 25 Minuten.
 - Bündnisse unterliegen derselben Gleichgewichtsregel wie im Bündnis-Fenster.

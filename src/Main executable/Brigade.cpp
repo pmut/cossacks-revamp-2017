@@ -4281,9 +4281,87 @@ public:
 	int NPos;
 	int Position[30];
 };
+//--- AI fix: squadrons that got stuck ---
+//The order above ends when the first ship arrives. If none does (the place is
+//crowded, or an enemy in sight cannot be reached), it never ended, and the
+//fleet lay there for the rest of the game. Not saved, starts anew after loading.
+struct FleetTrack
+{
+	int x, y, Tick, Ignore;
+	word SN;
+};
+static FleetTrack Fleets[8][MaxBrig];
+static const int kFleetStuck = 2000;    //ticks without getting anywhere
+static const int kFleetIgnore = 1500;   //then it does not look for enemies for so long
+word DetermineWaterTopology( Brigade* BR );
+static void FleetRelocate( Brigade* BR );
+void MakeShipBattleLink( Brigade* BR );
+
+static bool FleetIgnores( Brigade* BR )
+{
+	const FleetTrack* T = &Fleets[BR->CT->NI][BR->ID];
+	return T->SN == word( BR->SN ) && T->Ignore > tmtmt && T->Ignore - tmtmt <= kFleetIgnore;
+}
+
+static void FleetRests( Brigade* BR )
+{
+	Fleets[BR->CT->NI][BR->ID].Tick = -1;
+}
+
+//Fights: it shoots at something. That is all right unless it is wanted elsewhere.
+static bool FleetStuck( Brigade* BR, bool Fights )
+{
+	if ( !AIG_Active( BR->CT->NI ) )return false;
+	FleetTrack* T = &Fleets[BR->CT->NI][BR->ID];
+	int x = 0, y = 0, N = 0;
+	for ( int i = 0; i < BR->NMemb; i++ )
+	{
+		OneObject* OB = BR->Memb[i] != 0xFFFF ? Group[BR->Memb[i]] : NULL;
+		if ( OB && !OB->Sdoxlo && OB->Serial == BR->MembSN[i] )
+		{
+			x += OB->RealX >> 4;
+			y += OB->RealY >> 4;
+			N++;
+		}
+	}
+	if ( !N )return false;
+	x /= N;
+	y /= N;
+	if ( T->SN != word( BR->SN ) || T->Tick < 0 || T->Tick > tmtmt || Norma( x - T->x, y - T->y ) > 3 * 256 )
+	{
+		if ( T->SN != word( BR->SN ) )T->Ignore = 0;
+		T->SN = word( BR->SN );
+		T->x = x;
+		T->y = y;
+		T->Tick = tmtmt;
+		return false;
+	}
+	if ( tmtmt - T->Tick < kFleetStuck )return false;
+	T->Tick = tmtmt;
+	if ( Fights )
+	{
+		const int Goal = AIG_FleetGoal( BR->CT, BR );
+		const int Here = DetermineWaterTopology( BR );
+		const int NWA = GTOP[1].NAreas;
+		if ( Goal < 0 || Goal >= NWA || Here >= NWA || Goal == Here || GTOP[1].LinksDist[Goal*NWA + Here] < 24 )return false;
+	}
+	T->Ignore = tmtmt + kFleetIgnore;
+	char t[120];
+	sprintf( t, "fleet: %d ships at %d,%d got stuck%s, new orders", N, x >> 8, y >> 8, Fights ? " in a fight" : "" );
+	AIG_Note( BR->CT->NI, t );
+	return true;
+}
+
 void LocalSendShipsLink( Brigade* BR )
 {
-	if ( TryToBeatByShips( BR ) )return;
+	const bool Fights = !( AIG_Active( BR->CT->NI ) && FleetIgnores( BR ) ) && TryToBeatByShips( BR );
+	if ( FleetStuck( BR, Fights ) )
+	{
+		BR->DeleteBOrder();
+		FleetRelocate( BR );
+		return;
+	}
+	if ( Fights )return;
 	LSS_Order* OR = (LSS_Order*) BR->BOrder;
 	int NReady = 0;
 	int NTot = 0;
@@ -4821,12 +4899,27 @@ static bool ShipFleetExists( City* CT, Brigade* BR )
 	return false;
 }
 
+//Where is the squadron really? The order below believes that it has arrived.
+static void FleetRelocate( Brigade* BR )
+{
+	if ( !BR->BOrder || BR->BOrder->BLink != &MakeShipBattleLink )return;
+	Ship_Battle* OR = (Ship_Battle*) BR->BOrder;
+	const word Top = DetermineWaterTopology( BR );
+	OR->Params[1] = -1;
+	if ( Top < GTOP[1].NAreas )OR->CurTop = Top;
+}
+
 void MakeShipBattleLink( Brigade* BR )
 {
 	if ( PeaceTimeLeft )return;
 	Ship_Battle* OR = (Ship_Battle*) BR->BOrder;
 	//Between two waves the fleet goes home and guards the own coast
-	if ( !AIG_FleetReturns( BR->CT, OR->CurTop ) && TryToBeatByShips( BR ) )return;
+	if ( !AIG_FleetReturns( BR->CT, OR->CurTop ) && !( AIG_Active( BR->CT->NI ) && FleetIgnores( BR ) ) && TryToBeatByShips( BR ) )
+	{
+		if ( !FleetStuck( BR, true ) )return;
+		FleetRelocate( BR );
+	}
+	else FleetRests( BR );
 	if ( OR->Params[1] != -1 )
 	{
 		OR->CurTop = OR->Params[1];
@@ -5187,6 +5280,9 @@ word DetermineWaterTopology( Brigade* BR )
 				};
 			};
 		};
+		//AI fix: a new ship lies in the dock, which belongs to no area. It never
+		//got an order and stayed there.
+		if ( BestTop < 0 && BR->CT && AIG_Active( BR->CT->NI ) )return AIG_WaterAreaAt( xc, yc );
 		return BestTop;
 	};
 	return 0xFFFF;
@@ -5204,6 +5300,52 @@ void MakeShipBattle( Brigade* BR )
 	OR->Params[1] = -1;
 	OR->CurTop = Top;
 };
+void AIG_FleetCare( City* CT )
+{
+	for ( int i = 0; i < 128; i++ )
+	{
+		const int ID = CT->WaterBrigs[i];
+		if ( ID == 0xFFFF )continue;
+		Brigade* BR = CT->Brigs + ID;
+		if ( BR->Enabled && BR->NMemb && !BR->BOrder )MakeShipBattle( BR );
+	}
+}
+
+//The largest squadron: where is it, where does it go?
+void AIG_FleetReport( City* CT, char* Text )
+{
+	Text[0] = 0;
+	int N = 0, Idle = 0;
+	Brigade* Big = NULL;
+	for ( int i = 0; i < 128; i++ )
+	{
+		const int ID = CT->WaterBrigs[i];
+		if ( ID == 0xFFFF )continue;
+		Brigade* BR = CT->Brigs + ID;
+		if ( !BR->Enabled || !BR->NMemb )continue;
+		N++;
+		Idle += !BR->BOrder;
+		if ( !Big || BR->NMemb > Big->NMemb )Big = BR;
+	}
+	if ( !Big )return;
+	const int NWA = GTOP[1].NAreas;
+	const int Here = DetermineWaterTopology( Big );
+	const int Goal = AIG_FleetGoal( CT, Big );
+	int hx = -1, hy = -1, gx = -1, gy = -1;
+	if ( Here >= 0 && Here < NWA )
+	{
+		hx = GTOP[1].TopMap[Here].x >> 2;
+		hy = GTOP[1].TopMap[Here].y >> 2;
+	}
+	if ( Goal >= 0 && Goal < NWA )
+	{
+		gx = GTOP[1].TopMap[Goal].x >> 2;
+		gy = GTOP[1].TopMap[Goal].y >> 2;
+	}
+	sprintf( Text, "fleet: %d squadrons, %d without orders; the largest has %d ships at %d,%d, wanted at %d,%d, %s", N, Idle,
+		int( Big->NMemb ), hx, hy, gx, gy, !Big->BOrder ? "no order" : ( Big->BOrder->BLink == &LocalSendShipsLink ? "sailing" : "waiting" ) );
+}
+
 void City::RegisterWaterBrigade( int ID )
 {
 	for ( int i = 0; i < 128; i++ )
@@ -5577,6 +5719,19 @@ static void CountFerries( City* CT, int* Loaded, int* All, int* Men )
 	}
 }
 
+int AIG_MenAtSea( City* CT )
+{
+	int Men = 0;
+	for ( int i = 0; i < MaxBrig; i++ )
+	{
+		Brigade* B2 = CT->Brigs + i;
+		if ( !B2->Enabled || !B2->NMemb || !B2->BOrder || B2->BOrder->BLink != &MakeDiversionLink )continue;
+		OneObject* T2 = Group[B2->Memb[0]];
+		if ( T2 && T2->Serial == B2->MembSN[0] && !T2->Sdoxlo && ( (B_DiversionOrder*) B2->BOrder )->Phase )Men += T2->NInside;
+	}
+	return Men;
+}
+
 //Takes passenger q off the list
 static void DropPassenger( B_DiversionOrder* DORD, int q )
 {
@@ -5621,6 +5776,8 @@ void AIG_ResetFerries( byte NI )
 {
 	for ( int i = 0; i < MaxBrig && NI < 8; i++ )
 	{
+		memset( &Fleets[NI][i], 0, sizeof( Fleets[NI][i] ) );
+		Fleets[NI][i].Tick = -1;
 		Track[NI][i].x = 0;
 		Track[NI][i].y = 0;
 		Track[NI][i].Tick = -1;

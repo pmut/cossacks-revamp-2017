@@ -175,6 +175,10 @@ no names, no chat messages and no data from your computer.
 ### Safeguards
 
 - It can only choose places the game offers. Everything else is dropped.
+- **Since 1.42-ai22 the game works out the odds** (`odds`: good, fair, poor). Hopeless targets are no longer
+  offered. The reason: `qwen3:14b` called 1130 defenders weak compared to an army of 104.
+- A computer player with hardly any army (strength below 300) gets no advice. That saves tokens.
+- In a comparison `llm_adviser.log` contains a warning if the computer players are not equally strong.
 - **The general refuses hopeless plans:** he attacks a planned place only with enough superiority, too.
 - After two defeats at the same place the plan no longer counts, otherwise after about 25 minutes.
 - Alliances follow the same balance rule as in the alliance window.

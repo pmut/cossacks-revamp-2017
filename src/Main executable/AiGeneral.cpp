@@ -1242,6 +1242,7 @@ void AIG_City( City* CT )
 			PlanLanding( CT, Group[Ferry], HomePower[NI] < 5000 ? HomePower[NI] : 5000 );
 		}
 	}
+	AIG_FleetCare( CT );
 	UpdateEscort( CT );
 	int AtBase = 0;
 	for (int i = 0; i < NB; i++)
@@ -1294,6 +1295,16 @@ void AIG_City( City* CT )
 		AIG_ThinkAway( B, In, FarOrd );
 	}
 	AttackUnits[NI] = CountAttackers( NI, Arm, NA ) + CountAttackers( NI, Front, NB ) + CountAttackers( NI, Far, NF );
+	if (SeaBase && AnyHuman[NI] && HumanAt( NI, bx, by ) && !AIR_Sea( byte( NI ) ))
+	{//A landing is one attack from the first ferry to the last: the pause does
+		//not begin while the second crossing is on its way
+		AttackUnits[NI] += AIG_MenAtSea( CT );
+		for (int i = 0; i < NB && Truce.State == AIG_WAVE; i++)
+		{
+			const AigArmyState* St = &B->Army[Front[i].Id];
+			AttackUnits[NI] += St->State == AIG_ATTACK && HumanAt( NI, St->X, St->Y ) ? 0 : Front[i].Units;
+		}
+	}
 	AttackTick[NI] = tmtmt;
 
 	if (tmtmt < LastReport[NI] || tmtmt - LastReport[NI] >= 1500)
@@ -1306,6 +1317,11 @@ void AIG_City( City* CT )
 		LogLine( NI, t );
 		AIE_ReportNavy( CT, t );
 		LogLine( NI, t );
+		AIG_FleetReport( CT, t );
+		if (t[0])
+		{
+			LogLine( NI, t );
+		}
 		AIE_ReportGuns( CT, t );
 		LogLine( NI, t );
 		int Units = 0;
@@ -1381,8 +1397,10 @@ int AIG_FerriesWanted( City* CT )
 	}
 	//The first one early: it takes a while to get to the beach
 	//Several at once: a landing with one ferry full of men is hopeless
+	//2000 men who wait at home are no help to 500 on the beach
+	const int Most = CT->Difficulty >= 2 ? 14 : 8;
 	int Want = HomeUnits[NI] < 40 ? 1 : 3 + HomeUnits[NI] / 130;
-	return Want > 8 ? 8 : Want;
+	return Want > Most ? Most : Want;
 }
 
 bool AIG_Embarking( City* CT )
@@ -1485,6 +1503,11 @@ static int WaterArea( int x, int y )
 		}
 	}
 	return -1;
+}
+
+int AIG_WaterAreaAt( int x, int y )
+{
+	return WaterArea( x, y );
 }
 
 bool AIG_SeaWay( int x1, int y1, int x2, int y2 )
@@ -1605,6 +1628,17 @@ static bool PlanLanding( City* CT, OneObject* Ferry, int Power )
 	return true;
 }
 
+static int CountFerries( int NI )
+{
+	int N = 0;
+	for (int i = 0; i < NtNUnits[NI]; i++)
+	{
+		OneObject* OB = NatList[NI][i] != 0xFFFF ? Group[NatList[NI][i]] : 0;
+		N += OB && OB->NNUM == NI && !OB->Sdoxlo && OB->newMons->LockType && OB->newMons->Transport;
+	}
+	return N;
+}
+
 bool AIG_WaveSails( City* CT, int Loaded, int All, int Men, int Waited )
 {
 	int NI = CT->NI;
@@ -1624,6 +1658,9 @@ bool AIG_WaveSails( City* CT, int Loaded, int All, int Men, int Waited )
 	//The first wave must be able to stay there; later ones may be smaller, but
 	//with pauses between the waves each of them has to count
 	int Fleet = AIG_FerriesWanted( CT );
+	const int Alive = CountFerries( NI );
+	//Six or more: do not wait for those that are still to be built
+	Fleet = Alive >= 6 && Fleet > Alive ? Alive : Fleet;
 	Fleet = Fleet > All ? Fleet : All;
 	const bool Waves = Truce.Length > 0 && AnyHuman[NI];
 	int Need = Held ? 2 : 4;

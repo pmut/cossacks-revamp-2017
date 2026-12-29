@@ -16,6 +16,7 @@
 #define LLM_MAX_NATIONS 8
 #define LLM_NDIRECTIVES 8 //same order as AID_* in AiDirector.h
 #define LLM_MAX_OPTIONS 6 //targets offered to one computer player
+#define LLM_MIN_ARMY 300  //below this strength a nation is not planned for
 #define LLM_MAX_OPS 4     //latest operations of one computer player
 
 //A place the general could attack. The model may only choose among these.

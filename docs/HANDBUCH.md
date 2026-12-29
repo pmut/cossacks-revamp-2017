@@ -71,7 +71,8 @@ Truppenart baut, wird gekontert.
 Ist kein Gegner zu Fuß erreichbar, baut der Computer Häfen, Fähren und
 Kriegsschiffe. Mehrere Fähren landen zusammen, Bauern errichten Türme, Stall,
 Artilleriedepot und Kaserne. Von dort greift er an. Auch auf großen Landkarten
-setzt er solche Stützpunkte.
+setzt er solche Stützpunkte. Auf den beiden höchsten Stufen kommen bis zu 14 Fähren, die
+in derselben Welle Nachschub holen.
 
 **Für dich heißt das:** Die beste Zeit zum Eingreifen ist die Landung, solange noch
 kein Turm steht. Kriegsschiffe vor der eigenen Küste zahlen sich aus.
