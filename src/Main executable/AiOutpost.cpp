@@ -617,6 +617,15 @@ static void Drop( City* CT, const char* Why )
 	B->Next = tmtmt + 3000;
 }
 
+void AIO_Cancel( City* CT, const char* Why )
+{
+	if (Base[CT->NI].State == BASE_PLANNED)
+	{
+		Drop( CT, Why );
+		Base[CT->NI].Next = 0;
+	}
+}
+
 //Old enemies are friends now, or the other way round. True: the landing place
 //that was planned makes no sense any more.
 bool AIO_NewSides( City* CT )

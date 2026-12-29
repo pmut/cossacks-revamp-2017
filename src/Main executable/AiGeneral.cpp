@@ -102,6 +102,7 @@ static int BeachX[8], BeachY[8], BeachTick[8]; //landing place of the running op
 static int BeachCount[8], BeachSince[8], BeachFirst[8];
 static int WaveTick[8];                 //the ferries put to sea, or -1
 static int SeaUnits[8];                 //those of AttackUnits who are still at sea
+static int RestTick[8];                 //the last tick in which landings had to wait
 static int NoBeachSince[8];             //no place for a base found since, or -1
 static int Escort[8];                   //percent of the fleet at the landing place
 static bool AtFront[8][AIG_MAXARMIES];  //belongs to the forward base
@@ -206,6 +207,7 @@ void AIG_Reset( byte NI )
 	BeachFirst[NI] = 0;
 	WaveTick[NI] = -1;
 	NoBeachSince[NI] = -1;
+	RestTick[NI] = -1;
 	Escort[NI] = 0;
 	memset( AtFront[NI], 0, sizeof( AtFront[NI] ) );
 	memset( Helps[NI], 0, sizeof( Helps[NI] ) );
@@ -582,16 +584,45 @@ static bool Pausing( int NI )
 	return Truce.State == AIG_PAUSE && AIG_Active( byte( NI ) );
 }
 
-//The same for landings, raids and the fleet. They rest altogether, even if
-//there are computer players among the enemies: on land they go on fighting.
+//The same for raids and the fleet without an order: they rest altogether,
+//because nobody knows whom they would meet
 static bool AllPause( int NI )
 {
 	return Pausing( NI ) && AnyHuman[NI];
 }
 
+static bool HumanAt( int NI, int x, int y );
+
+//Landings: against other computer players the war goes on
+static bool LandingPause( int NI )
+{
+	int bx, by;
+	if (!AllPause( NI ))
+	{
+		return false;
+	}
+	return AIO_Sea( byte( NI ) ) && AIO_Place( byte( NI ), &bx, &by ) ? HumanAt( NI, bx, by ) : OnlyHumans[NI];
+}
+
+//The enemies as targets: in the pause without the human players
+static AigSpot Calm[AIG_MAXSPOTS];
+static const AigSpot* Targets( int NI )
+{
+	if (!Pausing( NI ))
+	{
+		return Spots[NI];
+	}
+	memcpy( Calm, Spots[NI], NSpots[NI] * sizeof( AigSpot ) );
+	for (int i = 0; i < NSpots[NI]; i++)
+	{
+		Calm[i].Value = Calm[i].Human ? 0 : Calm[i].Value;
+	}
+	return Calm;
+}
+
 bool AIG_Rests( byte NI )
 {
-	return NI < 7 && AllPause( NI );
+	return NI < 7 && LandingPause( NI );
 }
 
 //Belongs the place an army attacks to a human player?
@@ -979,24 +1010,39 @@ static void UpdateOverseas( City* CT )
 	int hy = CT->CenterY >> 1;
 	bool Enemy = false;
 	bool Reach = false;
-	for (int i = 0; i < NSpots[NI] && !Reach; i++)
+	//A mine or a bridgehead of his on our island is not his town: only who has
+	//at least a third of his buildings in reach lives here
+	int All[8], Near[8];
+	memset( All, 0, sizeof( All ) );
+	memset( Near, 0, sizeof( Near ) );
+	for (int i = 0; i < NSpots[NI]; i++)
 	{
 		const AigSpot& S = Spots[NI][i];
 		if (S.Building && S.Value > 0)
 		{
 			Enemy = true;
-			Reach = AIG_CellsBetween( hx, hy, S.X, S.Y, 0 ) >= 0;
+			All[S.Nation & 7]++;
+			Near[S.Nation & 7] += AIG_CellsBetween( hx, hy, S.X, S.Y, 0 ) >= 0;
 		}
+	}
+	for (int e = 0; e < 7; e++)
+	{
+		Reach = Reach || ( Near[e] && Near[e] * 3 >= All[e] );
 	}
 	if (Enemy && !Reach)
 	{//Behind a closed wall is not beyond the sea: is he on another island?
-		for (int i = 0; i < NSpots[NI] && !Reach; i++)
+		memset( Near, 0, sizeof( Near ) );
+		for (int i = 0; i < NSpots[NI]; i++)
 		{
 			const AigSpot& S = Spots[NI][i];
 			if (S.Building && S.Value > 0)
 			{
-				Reach = !WaterBetween( hx, hy, S.X, S.Y );
+				Near[S.Nation & 7] += !WaterBetween( hx, hy, S.X, S.Y );
 			}
+		}
+		for (int e = 0; e < 7; e++)
+		{
+			Reach = Reach || ( Near[e] && Near[e] * 3 >= All[e] );
 		}
 	}
 	if (!Enemy || Reach)
@@ -1049,7 +1095,7 @@ static void UpdateEmbark( City* CT, const AigArmy* Arm, int NA )
 		Go = HomeUnits[NI] >= Need && ( !AIE_SeaTooDangerous( CT ) || tmtmt / ( 2 * kMinute ) % 4 == 0 );
 	}
 	if (HomeUnits[NI] < 15 || Danger || PeaceTimeLeft || OverseasSince[NI] < 0
-		|| ( !Help && AllPause( NI ) && AIG_TruceLeft( &Truce, tmtmt ) > kBoarding )
+		|| ( !Help && LandingPause( NI ) && AIG_TruceLeft( &Truce, tmtmt ) > kBoarding )
 		|| ( !Help && AID_Stance( byte( NI ) ) == 1 ))
 	{
 		Go = false;
@@ -1281,12 +1327,16 @@ void AIG_City( City* CT )
 	}
 	CollectGuns( CT );
 	UpdateTruce( NI );
-	static AigSpot Calm[AIG_MAXSPOTS];
 	if (Pausing( NI ))
 	{//Humans are no targets now, but whoever comes near is fought as always
 		if (CalledBack[NI] != Truce.Since)
 		{
 			CalledBack[NI] = Truce.Since;
+			if (SeaBase && !AIO_Held( byte( NI ) ) && !OnlyHumans[NI] && HumanAt( NI, bx, by ))
+			{//Now against the other computer players
+				AIO_Cancel( CT, "pause, no landing at a human player" );
+				AIG_TurnFerries( CT );
+			}
 			const int Home[2] = { In.RallyX, In.RallyY };
 			const int Base[2] = { bx, by };
 			int N = CallBack( NI, Arm, NA, Home ) + CallBack( NI, Front, NB, Base ) + CallBack( NI, Far, NF, 0 );
@@ -1297,12 +1347,7 @@ void AIG_City( City* CT )
 				LogLine( NI, t );
 			}
 		}
-		memcpy( Calm, Spots[NI], NSpots[NI] * sizeof( AigSpot ) );
-		for (int i = 0; i < NSpots[NI]; i++)
-		{
-			Calm[i].Value = Calm[i].Human ? 0 : Calm[i].Value;
-		}
-		In.Spots = Calm;
+		In.Spots = Targets( NI );
 		In.WallX = -1;
 	}
 	AIG_Think( B, In, Ord );
@@ -1430,7 +1475,9 @@ void AIG_City( City* CT )
 		AIG_ThinkAway( B, In, FarOrd );
 	}
 	SeaUnits[NI] = 0;
-	AttackUnits[NI] = CountAttackers( NI, Arm, NA ) + CountAttackers( NI, Front, NB ) + CountAttackers( NI, Far, NF );
+	//Who throws the enemy off the own island does not attack him: 2100 men tore
+	//down one building there, and that was the wave
+	AttackUnits[NI] = ( OverseasSince[NI] >= 0 ? 0 : CountAttackers( NI, Arm, NA ) ) + CountAttackers( NI, Front, NB ) + CountAttackers( NI, Far, NF );
 	if (SeaBase && !Rescue && AnyHuman[NI] && HumanAt( NI, bx, by ) && !AIR_Sea( byte( NI ) ))
 	{//A landing is one attack from the first ferry to the last: the pause does
 		//not begin while the second crossing is on its way
@@ -1457,6 +1504,11 @@ void AIG_City( City* CT )
 		AIE_ReportNavy( CT, t );
 		LogLine( NI, t );
 		AIG_FleetReport( CT, t );
+		if (t[0])
+		{
+			LogLine( NI, t );
+		}
+		AIG_FerryReport( CT, t );
 		if (t[0])
 		{
 			LogLine( NI, t );
@@ -1729,8 +1781,20 @@ static void CoastInput( City* CT, AigInput* In )
 	In->Difficulty = CT->Difficulty;
 	In->TargetNation = AID_PreferredEnemy( byte( CT->NI ) );
 	FillPlan( CT->NI, In );
-	In->Spots = Spots[CT->NI];
+	In->Spots = Targets( CT->NI );
 	In->NSpots = NSpots[CT->NI];
+	if (In->TargetNation < 0 && Truce.Length > 0 && !Pausing( CT->NI ))
+	{//Between two pauses it is the turn of the human players
+		int Best = 0;
+		for (int e = 0; e < 7; e++)
+		{
+			if (!NATIONS[e].AI_Enabled && EnemyPower[CT->NI][e] > Best)
+			{
+				Best = EnemyPower[CT->NI][e];
+				In->TargetNation = e;
+			}
+		}
+	}
 	In->Distance = &AIG_CellsBetween;
 }
 
@@ -1802,8 +1866,9 @@ bool AIG_WaveSails( City* CT, int Loaded, int All, int Men, int Waited )
 	int NI = CT->NI;
 	int hx, hy;
 	const bool Rescue = AIH_Beach( byte( NI ), &hx, &hy ) && !AIR_Sea( byte( NI ) );
-	if (AllPause( NI ) && !Rescue && !AIR_Sea( byte( NI ) ))
+	if (LandingPause( NI ) && !Rescue && !AIR_Sea( byte( NI ) ))
 	{//On board already, but not yet
+		RestTick[NI] = tmtmt;
 		return false;
 	}
 	if (WaveTick[NI] >= 0 && tmtmt >= WaveTick[NI] && tmtmt - WaveTick[NI] < 400)
@@ -1820,6 +1885,11 @@ bool AIG_WaveSails( City* CT, int Loaded, int All, int Men, int Waited )
 		AIH_Sent( byte( NI ), Men );
 		return true;
 	}
+	if (RestTick[NI] >= 0 && RestTick[NI] <= tmtmt && tmtmt - RestTick[NI] < Waited)
+	{//The time in the port during the pause does not count: they sailed without
+		//the fleet that was nearly there
+		Waited = tmtmt - RestTick[NI];
+	}
 	const bool Held = AIO_Held( byte( NI ) );
 	if (AIR_Sea( byte( NI ) ))
 	{//Settlers do not wait for a fleet
@@ -1832,16 +1902,15 @@ bool AIG_WaveSails( City* CT, int Loaded, int All, int Men, int Waited )
 	//Six or more: do not wait for those that are still to be built
 	Fleet = Alive >= 6 && Fleet > Alive ? Alive : Fleet;
 	Fleet = Fleet > All ? Fleet : All;
-	const bool Waves = Truce.Length > 0 && AnyHuman[NI];
 	int Need = Held ? 2 : 4;
-	Need = Waves && Fleet * 3 / 4 > Need ? Fleet * 3 / 4 : Need;
+	Need = Fleet * 3 / 4 > Need ? Fleet * 3 / 4 : Need;
 	Need = Need > Fleet ? Fleet : Need;
-	if (Loaded < Need && Waited < ( Held ? ( Waves ? 2500 : 1200 ) : 4000 ))
+	if (Loaded < Need && Waited < ( Held ? 2500 : 8000 ))
 	{
 		return false;
 	}
 	//The warships clear the way first
-	if (AIO_Sea( byte( NI ) ) && AIE_FleetForce( CT ) >= 10 && Escort[NI] < 40 && Waited < 6000)
+	if (AIO_Sea( byte( NI ) ) && AIE_FleetForce( CT ) >= 10 && Escort[NI] < 40 && Waited < 9000)
 	{
 		return false;
 	}

@@ -5239,7 +5239,7 @@ word DetermineWaterTopology( Brigade* BR )
 		if ( MID != 0xFFFF )
 		{
 			OneObject* OB = Group[MID];
-			if ( OB && !OB->Sdoxlo )
+			if ( OB && !OB->Sdoxlo && OB->Serial == BR->MembSN[i] )
 			{
 				int tx = OB->RealX >> 10;
 				int ty = OB->RealY >> 10;
@@ -5301,8 +5301,49 @@ void MakeShipBattle( Brigade* BR )
 	OR->Params[1] = -1;
 	OR->CurTop = Top;
 };
+//The list of the squadrons kept the numbers of those that had been sunk. The
+//number was then given to a troop of soldiers: they counted as a fleet of 256
+//ships, wanted to sail, and were mixed with real squadrons.
+static void CleanSquadrons( City* CT )
+{
+	int Wrong = 0;
+	for ( int i = 0; i < 128; i++ )
+	{
+		const int ID = CT->WaterBrigs[i];
+		if ( ID == 0xFFFF )continue;
+		bool Bad = ID >= MaxBrig || !CT->Brigs[ID].Enabled;
+		for ( int k = 0; k < i && !Bad; k++ )Bad = CT->WaterBrigs[k] == ID;
+		if ( !Bad )
+		{
+			Brigade* BR = CT->Brigs + ID;
+			int Ships = 0, Others = 0;
+			for ( int j = 0; j < BR->NMemb; j++ )
+			{
+				OneObject* OB = BR->Memb[j] != 0xFFFF ? Group[BR->Memb[j]] : NULL;
+				if ( !OB || OB->Serial != BR->MembSN[j] || OB->Sdoxlo )continue;
+				if ( OB->newMons->LockType && !OB->newMons->Transport )Ships++;
+				else Others++;
+			}
+			Bad = !Ships;
+			if ( Bad && Others )
+			{
+				Wrong++;
+				if ( BR->BOrder && ( BR->BOrder->BLink == &MakeShipBattleLink || BR->BOrder->BLink == &LocalSendShipsLink ) )BR->ClearBOrders();
+			}
+		}
+		if ( Bad )CT->WaterBrigs[i] = 0xFFFF;
+	}
+	if ( Wrong )
+	{
+		char t[100];
+		sprintf( t, "fleet: %d troops of soldiers were listed as squadrons", Wrong );
+		AIG_Note( CT->NI, t );
+	}
+}
+
 void AIG_FleetCare( City* CT )
 {
+	CleanSquadrons( CT );
 	for ( int i = 0; i < 128; i++ )
 	{
 		const int ID = CT->WaterBrigs[i];
@@ -5741,6 +5782,26 @@ int AIG_MenOnBoard( City* CT )
 	return Men + AIG_MenAtSea( CT );
 }
 
+//Ferries on the way: one line for the log, empty if there are none
+void AIG_FerryReport( City* CT, char* Text )
+{
+	Text[0] = 0;
+	int N = 0, Men = 0, NoBeach = 0, Longest = 0;
+	for ( int i = 0; i < MaxBrig; i++ )
+	{
+		Brigade* B2 = CT->Brigs + i;
+		if ( !B2->Enabled || !B2->NMemb || !B2->BOrder || B2->BOrder->BLink != &MakeDiversionLink )continue;
+		B_DiversionOrder* D2 = (B_DiversionOrder*) B2->BOrder;
+		OneObject* T2 = Group[B2->Memb[0]];
+		if ( !T2 || T2->Serial != B2->MembSN[0] || T2->Sdoxlo || !D2->Phase )continue;
+		N++;
+		Men += T2->NInside;
+		NoBeach += T2->DstX <= 0 && D2->CostPointIndex < 0;
+		if ( D2->LoadY >= 0 && tmtmt - D2->LoadY > Longest )Longest = tmtmt - D2->LoadY;
+	}
+	if ( N )sprintf( Text, "ferries: %d at sea with %d men, the longest for %d ticks, %d without a free beach", N, Men, Longest, NoBeach );
+}
+
 //The place where they wanted to land is no goal any more: choose another one
 void AIG_TurnFerries( City* CT )
 {
@@ -5808,6 +5869,8 @@ void AIG_ResetFerries( byte NI )
 		Track[NI][i].Tick = -1;
 	}
 }
+
+static const int kLongVoyage = 14000;   //nobody could land in this time: back home
 
 //The ferry wants to go somewhere and has not moved for a while
 static bool FerryBlocked( Brigade* BR, OneObject* TRANS )
@@ -5912,7 +5975,9 @@ static void FerryLink( Brigade* BR )
 			AdvCharacter* ADC = TRANS->Ref.General->MoreCharacter;
 			if ( ADC->MaxInside + TRANS->AddInside < DORD->MaxU )DORD->MaxU = ADC->MaxInside + TRANS->AddInside;
 		}
-		if ( !Open )return;
+		//Whoever is loaded does not need the pier any more. Ferries that had been
+		//pushed away from it lay there with their men for the rest of the game.
+		if ( !Open && ( DORD->LoadX < 0 || !TRANS->NInside ) )return;
 		//2. Passengers, several per cycle
 		if ( DORD->LoadX < 0 )
 		{
@@ -5958,7 +6023,7 @@ static void FerryLink( Brigade* BR )
 				q--;
 				continue;
 			}
-			if ( !OB->Sdoxlo && !OB->LocalOrder )
+			if ( Open && !OB->Sdoxlo && !OB->LocalOrder )
 			{
 				if ( Norma( OB->RealX - x0, OB->RealY - y0 ) < 160 * 16 )OB->GoToTransport( TRANS->Index, 128 + 16 );
 				else OB->NewMonsterSmartSendTo( x0 >> 4, y0 >> 4, 0, 0, 128 + 16, 0 );
@@ -6017,12 +6082,31 @@ static void FerryLink( Brigade* BR )
 		if ( P < 0 )return; //no free beach in the moment
 		DORD->Phase = 1;
 		DORD->CostPointIndex = P;
+		DORD->LoadY = tmtmt; //sails now
+		if ( !Open )TRANS->ClearOrders();
 		TRANS->DstX = -1;
 		TRANS->StandTime = 0;
 		return;
 	}
 
 	//5. On the way, and out of the ferry
+	if ( DORD->LoadY < 0 || DORD->LoadY > tmtmt )DORD->LoadY = tmtmt;
+	if ( TRANS->DstX <= 0 && tmtmt - DORD->LoadY > kLongVoyage && !AIR_Sea( CT->NI ) )
+	{//Better at home than on board for ever
+		const bool Turns = DORD->CostPointIndex < 0 || DORD->CostPointIndex >= NCost || COSTPL[DORD->CostPointIndex].Island != CT->MyIsland;
+		if ( Turns && !( ( ( tmtmt >> 3 ) + BR->ID ) & 7 ) )
+		{
+			const int P = FindOwnBeach( CT, TRANS );
+			if ( P >= 0 )
+			{
+				char t[120];
+				sprintf( t, "a ferry found no place to land for %d ticks and brings %d men home", tmtmt - DORD->LoadY, int( TRANS->NInside ) );
+				AIG_Note( CT->NI, t );
+				DORD->CostPointIndex = P;
+				TRANS->ClearOrders();
+			}
+		}
+	}
 	if ( TRANS->DstX <= 0 )
 	{
 		if ( !( ( ( tmtmt >> 3 ) + BR->ID ) & 7 ) && DORD->CostPointIndex < 0 )
@@ -6055,7 +6139,9 @@ static void FerryLink( Brigade* BR )
 		DORD->CostPointIndex = -1;
 		DORD->NU = 0;
 		DORD->LoadX = -1;
-		AIG_Note( CT->NI, "a ferry has landed its troops" );
+		const bool Home = tmtmt - DORD->LoadY > kLongVoyage;
+		DORD->LoadY = -1;
+		if ( !Home )AIG_Note( CT->NI, "a ferry has landed its troops" );
 	}
 }
 

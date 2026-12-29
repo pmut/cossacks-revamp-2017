@@ -147,6 +147,17 @@ Planung und Taktik bleiben gleich. Zusammen ergibt sich ein Wert zwischen 30 und
 Über 100 % bildet der Computer schneller aus als ein Mensch auf gleicher Stufe. Das ist der einzige
 echte Vorteil, den er bekommt.
 
+## Pausen, Fähren und Flotte (ab 1.42-ai26)
+
+- **Pause nur für Menschen:** In der Pause zwischen den Wellen landen Computerspieler weiter bei anderen
+  Computerspielern. Danach bevorzugen sie Menschen als Landeziel.
+- **Eigene Insel zählt nicht als Welle:** Wer nur ein feindliches Gebäude oder einen Brückenkopf auf der
+  eigenen Insel beseitigt, verbraucht damit keine Angriffswelle und stellt die Landungen nicht ein.
+- **Geleitschutz:** Die Wartezeit im Hafen während der Pause zählt nicht mehr. Die Fähren warten danach auf
+  ihre Kriegsschiffe und fahren nicht einzeln los.
+- **Fähren:** Volle Fähren, die vom Anleger abgedrängt wurden, legen trotzdem ab. Wer nach 14.000 Ticks
+  (rund 4 Minuten) keinen Landeplatz findet, bringt seine Leute nach Hause. Im Protokoll steht `ferries:`.
+
 ## Bündnisse (ab 1.42-ai20)
 
 Taste `L` oder „Alliances“ im Menü oben in der Bildmitte öffnet das Fenster

@@ -60,6 +60,10 @@ This explains the well-known weaknesses:
   number of an object to 16 bits. With more than 65,536 of them it read a wrong or empty entry when a
   building was placed. The same mistake was in `Mine.cpp`; there it only affected the display.
 
+- **Soldiers as a fleet (`Megapolis.cpp`, since 1.42-ai26):** When a squadron was sunk, its number stayed in
+  the list of the fleet. If a troop of soldiers got that number, it counted as a squadron and was mixed with
+  real ships. One computer player had "256 ships" and no usable fleet.
+
 ### 2. The general and its helpers
 
 | File | Task |

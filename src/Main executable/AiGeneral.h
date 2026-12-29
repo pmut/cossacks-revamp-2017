@@ -99,6 +99,7 @@ int AIG_MenOnBoard( City* CT );  //and those who wait in the port
 void AIG_TurnFerries( City* CT ); //the landing place has changed
 void AIG_FleetCare( City* CT );
 void AIG_FleetReport( City* CT, char* Text );
+void AIG_FerryReport( City* CT, char* Text );
 //Water area at or next to a place (units of 64 pixels), or -1
 int AIG_WaterAreaAt( int x, int y );
 //Shall the loaded ferries put to sea now? Loaded, All: ferries at the own

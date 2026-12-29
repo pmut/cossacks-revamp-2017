@@ -135,6 +135,17 @@ Planning and tactics stay the same. Together this gives a value between 30 and 1
 100 % the computer trains faster than a human would at the same level. This is the only real
 advantage it gets.
 
+## Pauses, ferries and the fleet (since 1.42-ai26)
+
+- **The pause is for humans only:** Between two waves computer players go on landing at other computer
+  players. Afterwards they prefer humans as the target of a landing.
+- **The own island is no wave:** Whoever only removes an enemy building or bridgehead on the own island does
+  not use up a wave, and does not stop the landings.
+- **Escort:** The time spent in the port during the pause no longer counts. The ferries then wait for their
+  warships and do not set out one by one.
+- **Ferries:** Full ferries that were pushed away from the pier sail nevertheless. Whoever finds no place to
+  land for 14,000 ticks (about 4 minutes) brings the men home. The log says `ferries:`.
+
 ## Alliances (since 1.42-ai20)
 
 The key `L` or "Alliances (L)" in the menu at the top centre opens the window (random

@@ -84,6 +84,10 @@ Daraus entstehen die bekannten Schwächen:
   Nummer eines Objekts auf 16 Bit. Bei mehr als 65.536 Objekten las sie beim Setzen eines Gebäudes einen
   falschen oder leeren Eintrag. Derselbe Fehler steckte in `Mine.cpp`, dort nur in der Anzeige.
 
+- **Soldaten als Flotte** (`Megapolis.cpp`, ab 1.42-ai26): Wurde ein Geschwader versenkt, blieb seine Nummer
+  in der Flottenliste. Bekam danach ein Soldatentrupp diese Nummer, galt er als Geschwader und wurde mit
+  echten Schiffen vermischt. Ein Computerspieler hatte so „256 Schiffe“ und keine brauchbare Flotte.
+
 ### Militärische Führung: der General (ab 1.42-ai11)
 
 Auf Zufallskarten führt jetzt ein „General“ die Truppen jedes

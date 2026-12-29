@@ -66,7 +66,7 @@ Unless noted otherwise, they apply to random maps.
 
 ### Course of the game
 
-- **Waves with pauses:** 15 minutes of rest after a large attack, adjustable
+- **Waves with pauses:** 15 minutes of rest for human players after a large attack, adjustable; computer players go on fighting each other
 - **Adjustable strength:** a slider in the game (key `Y`), plus an adjustment to you: weaker if you are far behind, stronger if you are far ahead
 - **Flight and a new town** when the old one cannot be held, by ferry if need be
 - **Alliances** with computer players during the game, for gold or other resources (key `L`), only if the balance is kept; an overview shows who is allied with whom, and a **call for help** makes your allies send soldiers

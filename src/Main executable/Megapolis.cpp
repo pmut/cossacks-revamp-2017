@@ -3113,6 +3113,7 @@ void City::ExecuteBrigades()
 			{
 				BRIG->DeleteAll();
 				BRIG->Enabled = 0;
+				UnRegisterWaterBrigade( i ); //BUGFIX: the number is given to somebody else
 			};
 		};
 	};
